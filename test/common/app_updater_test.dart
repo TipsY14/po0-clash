@@ -72,8 +72,9 @@ void main() {
     ];
 
     test('matches preferred abi order', () {
+      const preferred = ['armeabi-v7a', 'arm64-v8a'];
       expect(
-        selectAndroidApkAsset(assets, const ['armeabi-v7a', 'arm64-v8a'])?.name,
+        selectAndroidApkAsset(assets, preferred)?.name,
         'po0-clash-6.4.5-android-armeabi-v7a.apk',
       );
       expect(
@@ -117,15 +118,13 @@ void main() {
           size: 80,
         ),
       ];
+      const arm64Apk = 'po0-clash-6.4.5-android-arm64-v8a.apk';
       expect(
-        findSha256Asset(assets, 'po0-clash-6.4.5-android-arm64-v8a.apk')?.name,
+        findSha256Asset(assets, arm64Apk)?.name,
         'po0-clash-6.4.5-android-arm64-v8a.apk.sha256',
       );
-      expect(
-        findSha256Asset([assets.first], 'po0-clash-6.4.5-android-arm64-v8a.apk')
-            ?.name,
-        'po0-clash-6.4.5-android-sha256.txt',
-      );
+      final genericMatch = findSha256Asset([assets.first], arm64Apk);
+      expect(genericMatch?.name, 'po0-clash-6.4.5-android-sha256.txt');
       expect(findSha256Asset(const [], 'foo.apk'), isNull);
     });
 
@@ -258,6 +257,7 @@ void main() {
         await File(savePath).writeAsBytes(bytes);
       }
 
+      final wrongChecksum = '${'0' * 64}  ${apk.name}';
       await expectLater(
         () => downloadAndVerifyApk(
           info: info,
@@ -265,7 +265,7 @@ void main() {
           saveDir: tempDir.path,
           onProgress: (_, _) {},
           downloadFile: downloadMock,
-          fetchText: (url, {cancelToken}) async => '${'0' * 64}  ${apk.name}',
+          fetchText: (url, {cancelToken}) async => wrongChecksum,
         ),
         throwsStateError,
       );
