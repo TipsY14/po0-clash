@@ -245,7 +245,9 @@ Future<String> downloadAndVerifyApk({
     }
   }
   if (!downloaded) {
-    throw downloadError ?? StateError('APK download failed');
+    if (downloadError is Exception) throw downloadError;
+    if (downloadError is Error) throw downloadError;
+    throw StateError(downloadError?.toString() ?? 'APK download failed');
   }
 
   final partFile = File(partPath);

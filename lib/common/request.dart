@@ -70,7 +70,7 @@ class Request {
   }
 
   Future<Map<String, dynamic>?> checkForUpdate() async {
-    final url =
+    const url =
         'https://api.github.com/repos/$updateRepository/releases/latest';
     final clients = _read != null ? [_clashDio, dio] : [dio];
     for (final client in clients) {
@@ -132,7 +132,9 @@ class Request {
         lastError = e;
       }
     }
-    throw lastError ?? StateError('Text request failed');
+    if (lastError is Exception) throw lastError;
+    if (lastError is Error) throw lastError;
+    throw StateError(lastError?.toString() ?? 'Text request failed');
   }
 
   Future<Response<dynamic>> downloadFileWithFallback(
@@ -168,7 +170,9 @@ class Request {
         lastError = e;
       }
     }
-    throw lastError ?? StateError('Download failed');
+    if (lastError is Exception) throw lastError;
+    if (lastError is Error) throw lastError;
+    throw StateError(lastError?.toString() ?? 'Download failed');
   }
 
   final Map<String, IpInfo Function(Map<String, dynamic>)> _primaryIpSources = {

@@ -200,11 +200,12 @@ Future<({String yaml, String md5})> _makeRealProfileTask(
   rawConfig['socks-port'] = realPatchConfig.socksPort;
   rawConfig['redir-port'] = realPatchConfig.redirPort;
   rawConfig['tproxy-port'] = realPatchConfig.tproxyPort;
-  var processMode = realPatchConfig.findProcessMode;
-  if (Platform.isAndroid && processMode == FindProcessMode.always) {
-    processMode = FindProcessMode.strict;
+  var processModeName = realPatchConfig.findProcessMode.name;
+  if (Platform.isAndroid &&
+      realPatchConfig.findProcessMode == FindProcessMode.always) {
+    processModeName = 'strict';
   }
-  rawConfig['find-process-mode'] = processMode.name;
+  rawConfig['find-process-mode'] = processModeName;
   rawConfig['allow-lan'] = realPatchConfig.allowLan;
   // The app owns local inbound authentication; a profile-provided
   // skip-auth-prefixes could silently exempt loopback and defeat it.
