@@ -10,7 +10,7 @@ import 'package:fl_clash/widgets/widgets.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-const _maxContentWidth = 920.0;
+const _maxContentWidth = 720.0;
 
 typedef WhitelistOverview = ({IconData icon, GlassTone tone, String title});
 
@@ -66,6 +66,30 @@ GlassTone _toneOf(Po0ResultType type) => switch (type) {
   Po0ResultType.rejected || Po0ResultType.error => GlassTone.danger,
 };
 
+String _chipLabelOf(AppLocalizations appLocalizations, Po0ResultType type) =>
+    switch (type) {
+      Po0ResultType.applied => appLocalizations.po0ChipApplied,
+      Po0ResultType.notApplied => appLocalizations.po0ChipNotApplied,
+      Po0ResultType.disabled => appLocalizations.po0ChipDisabled,
+      Po0ResultType.rejected => appLocalizations.po0ChipRejected,
+      Po0ResultType.error => appLocalizations.po0ChipError,
+    };
+
+String _resultSummaryOf(
+  AppLocalizations appLocalizations,
+  Po0TokenResult result,
+) {
+  final ip = result.currentIp ?? appLocalizations.unknown;
+  final message = result.message ?? '';
+  return switch (result.type) {
+    Po0ResultType.applied => appLocalizations.po0ResultApplied(ip),
+    Po0ResultType.notApplied => appLocalizations.po0ResultNotApplied(ip),
+    Po0ResultType.disabled => appLocalizations.po0ResultDisabled,
+    Po0ResultType.rejected => appLocalizations.po0ResultRejected(message),
+    Po0ResultType.error => appLocalizations.po0ResultError(message),
+  };
+}
+
 class WhitelistView extends StatelessWidget {
   const WhitelistView({super.key});
 
@@ -77,7 +101,7 @@ class WhitelistView extends StatelessWidget {
         builder: (context) => ListView(
           padding: EdgeInsets.fromLTRB(
             16,
-            4,
+            8,
             16,
             24 + BottomInsetScope.of(context),
           ),
@@ -87,14 +111,7 @@ class WhitelistView extends StatelessWidget {
                 constraints: const BoxConstraints(maxWidth: _maxContentWidth),
                 child: const Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _OverviewPanel(),
-                    SizedBox(height: 12),
-                    _SettingsSection(),
-                    _TokensSection(),
-                    _TokenResults(),
-                    _DirectTip(),
-                  ],
+                  children: [_ControlCard(), _EntriesSection(), _DirectTip()],
                 ),
               ),
             ),
@@ -131,62 +148,89 @@ class _TickerState extends State<_Ticker>
   Widget build(BuildContext context) => widget.builder(context);
 }
 
-class _OverviewPanel extends ConsumerWidget {
-  const _OverviewPanel();
+class _ControlCard extends ConsumerWidget {
+  const _ControlCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final summary = ref.watch(whitelistSummaryProvider);
+    return GlassSurface(
+      child: Material(
+        type: MaterialType.transparency,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _OverviewHeader(summary: summary),
+            const Divider(height: 0.5),
+            const _AutoWhitelistRow(),
+            if (summary.hasPo0) ...[
+              const Divider(height: 0.5, indent: 56),
+              const _PollIntervalRow(),
+            ],
+            if (summary.hasGgy) ...[
+              const Divider(height: 0.5, indent: 56),
+              const _GgyIntervalRow(),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _OverviewHeader extends ConsumerWidget {
+  const _OverviewHeader({required this.summary});
+
+  final WhitelistSummary summary;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final appLocalizations = context.appLocalizations;
-    final summary = ref.watch(whitelistSummaryProvider);
     final overview = whitelistOverviewOf(appLocalizations, summary: summary);
     final color = context.toneColor(overview.tone);
     final canRun = summary.enabled && summary.total > 0 && !summary.isRunning;
+    final onQuery = canRun
+        ? () => unawaited(ref.read(po0FirewallProvider.notifier).query())
+        : null;
+    final onWhitelist = canRun
+        ? () {
+            if (summary.hasPo0) {
+              unawaited(ref.read(po0FirewallProvider.notifier).whitelist());
+            }
+            if (summary.hasGgy) {
+              unawaited(ref.read(ggyFirewallProvider.notifier).whitelist());
+            }
+          }
+        : null;
     final actions = Wrap(
-      spacing: 10,
-      runSpacing: 10,
+      spacing: 8,
+      runSpacing: 8,
       children: [
         if (summary.hasPo0)
           OutlinedButton.icon(
-            onPressed: canRun
-                ? () =>
-                      unawaited(ref.read(po0FirewallProvider.notifier).query())
-                : null,
+            onPressed: onQuery,
             icon: const AppIcon(Icons.travel_explore_rounded, size: 18),
             label: Text(appLocalizations.whitelistQueryPo0),
           ),
         FilledButton.icon(
-          onPressed: canRun
-              ? () {
-                  if (summary.hasPo0) {
-                    unawaited(
-                      ref.read(po0FirewallProvider.notifier).whitelist(),
-                    );
-                  }
-                  if (summary.hasGgy) {
-                    unawaited(
-                      ref.read(ggyFirewallProvider.notifier).whitelist(),
-                    );
-                  }
-                }
-              : null,
+          onPressed: onWhitelist,
           icon: const AppIcon(Icons.bolt_rounded, size: 18),
           label: Text(appLocalizations.po0WhitelistNow),
         ),
       ],
     );
-    return GlassSurface(
-      borderRadius: AppRadius.large,
-      padding: const EdgeInsets.all(20),
+    return Padding(
+      padding: const EdgeInsets.all(16),
       child: LayoutBuilder(
         builder: (context, constraints) {
           final summaryRow = Row(
             children: [
-              _StatusBadge(
+              _StatusIcon(
                 icon: overview.icon,
                 color: color,
                 spinning: summary.isRunning,
               ),
-              const SizedBox(width: 18),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -196,20 +240,21 @@ class _OverviewPanel extends ConsumerWidget {
                       child: Text(
                         overview.title,
                         key: ValueKey(overview.title),
-                        style: context.textTheme.headlineSmall,
+                        style: context.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
-                    const SizedBox(height: 6),
                     _Ticker(builder: (_) => _OverviewMeta(summary: summary)),
                   ],
                 ),
               ),
             ],
           );
-          if (constraints.maxWidth < 600) {
+          if (constraints.maxWidth < 560) {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
-              children: [summaryRow, const SizedBox(height: 18), actions],
+              children: [summaryRow, const SizedBox(height: 12), actions],
             );
           }
           return Row(
@@ -233,8 +278,12 @@ class _OverviewMeta extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final appLocalizations = context.appLocalizations;
-    final style = context.textTheme.bodyMedium?.copyWith(
+    final style = context.textTheme.bodySmall?.copyWith(
       color: context.colorScheme.onSurfaceVariant,
+    );
+    final monoStyle = style?.copyWith(
+      fontFamily: FontFamily.jetBrainsMono.value,
+      color: context.colorScheme.onSurface,
     );
     final children = <Widget>[];
     final po0Exit = summary.po0Exit;
@@ -251,18 +300,25 @@ class _OverviewMeta extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(service, style: style),
-              const SizedBox(width: 6),
-              GlassPill(label: ip, monospace: true),
+              const SizedBox(width: 4),
+              Text(ip, style: monoStyle),
             ],
           ),
         );
       }
     } else if (whitelistSharedExitOf(summary) case final exit?) {
       children.add(
-        GlassPill(
-          icon: Icons.my_location_rounded,
-          label: exit,
-          monospace: true,
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AppIcon(
+              Icons.my_location_rounded,
+              size: 14,
+              color: context.colorScheme.primary,
+            ),
+            const SizedBox(width: 4),
+            Text(exit, style: monoStyle),
+          ],
         ),
       );
     }
@@ -289,25 +345,28 @@ class _OverviewMeta extends StatelessWidget {
       );
     }
     if (children.isEmpty) {
-      return Text(appLocalizations.whitelistAutoDesc, style: style);
+      return const SizedBox.shrink();
     }
-    return Wrap(
-      spacing: 8,
-      runSpacing: 6,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: children,
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Wrap(
+        spacing: 12,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: children,
+      ),
     );
   }
 }
 
-class _StatusBadge extends StatelessWidget {
-  const _StatusBadge({
+class _StatusIcon extends StatelessWidget {
+  const _StatusIcon({
     required this.icon,
     required this.color,
     required this.spinning,
   });
 
-  static const _size = 60.0;
+  static const _size = 40.0;
 
   final IconData icon;
   final Color color;
@@ -319,11 +378,11 @@ class _StatusBadge extends StatelessWidget {
       tween: ColorTween(end: color),
       duration: context.motionDuration(Durations.medium2),
       curve: Easing.standard,
-      builder: (_, color, _) {
-        final accent = color ?? this.color;
+      builder: (_, animatedColor, _) {
+        final accent = animatedColor ?? color;
         return DecoratedBox(
           decoration: ShapeDecoration(
-            color: accent.withValues(alpha: context.glass.isDark ? 0.22 : 0.14),
+            color: accent.withValues(alpha: context.glass.isDark ? 0.2 : 0.12),
             shape: const CircleBorder(),
           ),
           child: SizedBox.square(
@@ -331,13 +390,13 @@ class _StatusBadge extends StatelessWidget {
             child: Center(
               child: spinning
                   ? SizedBox.square(
-                      dimension: 26,
+                      dimension: 20,
                       child: CircularProgressIndicator(
-                        strokeWidth: 2.5,
+                        strokeWidth: 2.2,
                         color: accent,
                       ),
                     )
-                  : AppIcon(icon, color: accent, size: 30),
+                  : AppIcon(icon, color: accent, size: 22),
             ),
           ),
         );
@@ -346,65 +405,8 @@ class _StatusBadge extends StatelessWidget {
   }
 }
 
-class _SettingsSection extends ConsumerWidget {
-  const _SettingsSection();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final hasPo0 = ref.watch(
-      whitelistSummaryProvider.select((summary) => summary.hasPo0),
-    );
-    final hasGgy = ref.watch(
-      whitelistSummaryProvider.select((summary) => summary.hasGgy),
-    );
-    final ggyNote = hasGgy ? const _GgyIntervalTile() : null;
-    const auto = _AutoWhitelistTile();
-    if (!hasPo0) {
-      return ggyNote == null
-          ? auto
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [auto, const SizedBox(height: 12), ggyNote],
-            );
-    }
-    const interval = _PollIntervalTile();
-    return LayoutBuilder(
-      builder: (_, constraints) {
-        final pair = <Widget>[
-          const Expanded(flex: 3, child: auto),
-          const SizedBox(width: 12),
-          const Expanded(flex: 2, child: interval),
-        ];
-        if (constraints.maxWidth < 600) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              auto,
-              const SizedBox(height: 12),
-              interval,
-              if (ggyNote != null) ...[const SizedBox(height: 12), ggyNote],
-            ],
-          );
-        }
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: pair,
-              ),
-            ),
-            if (ggyNote != null) ...[const SizedBox(height: 12), ggyNote],
-          ],
-        );
-      },
-    );
-  }
-}
-
-class _AutoWhitelistTile extends ConsumerWidget {
-  const _AutoWhitelistTile();
+class _AutoWhitelistRow extends ConsumerWidget {
+  const _AutoWhitelistRow();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -412,47 +414,24 @@ class _AutoWhitelistTile extends ConsumerWidget {
     final enabled = ref.watch(
       po0FirewallSettingProvider.select((state) => state.enable),
     );
-    void toggle(bool value) => ref
-        .read(po0FirewallSettingProvider.notifier)
-        .update((state) => state.copyWith(enable: value));
-    return GlassButton(
-      padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
-      onTap: () => toggle(!enabled),
-      child: Row(
-        children: [
-          GlassIconBadge(
-            icon: Icons.shield_rounded,
-            color: context.toneColor(GlassTone.success),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  appLocalizations.po0AutoWhitelist,
-                  style: context.textTheme.titleSmall,
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  appLocalizations.whitelistAutoDesc,
-                  style: context.textTheme.bodySmall?.copyWith(
-                    color: context.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          Switch(value: enabled, onChanged: toggle),
-        ],
+    return ListItem.toggle(
+      leading: AppIcon(
+        Icons.shield_outlined,
+        size: 22,
+        color: context.colorScheme.onSurfaceVariant,
       ),
+      title: Text(appLocalizations.po0AutoWhitelist),
+      subtitle: Text(appLocalizations.whitelistAutoDesc),
+      value: enabled,
+      onChanged: (value) => ref
+          .read(po0FirewallSettingProvider.notifier)
+          .update((state) => state.copyWith(enable: value)),
     );
   }
 }
 
-class _PollIntervalTile extends ConsumerWidget {
-  const _PollIntervalTile();
+class _PollIntervalRow extends ConsumerWidget {
+  const _PollIntervalRow();
 
   Future<void> _edit(BuildContext context, WidgetRef ref, int seconds) async {
     final appLocalizations = context.appLocalizations;
@@ -494,87 +473,57 @@ class _PollIntervalTile extends ConsumerWidget {
     final seconds = ref.watch(
       po0FirewallSettingProvider.select((state) => state.pollSeconds),
     );
-    return GlassButton(
-      padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
-      onTap: () => _edit(context, ref, seconds),
-      child: Row(
+    final muted = context.colorScheme.onSurfaceVariant;
+    return ListItem(
+      leading: AppIcon(Icons.timer_outlined, size: 22, color: muted),
+      title: Text(appLocalizations.whitelistPo0Interval),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          const GlassIconBadge(icon: Icons.timer_rounded),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  appLocalizations.whitelistPo0Interval,
-                  style: context.textTheme.titleSmall,
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  appLocalizations.secondsCount(seconds),
-                  style: context.textTheme.bodySmall?.copyWith(
-                    color: context.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
+          Text(
+            appLocalizations.secondsCount(seconds),
+            style: context.textTheme.bodyMedium?.copyWith(color: muted),
           ),
-          AppIcon(
-            Icons.edit_rounded,
-            size: 18,
-            color: context.colorScheme.onSurfaceVariant,
-          ),
+          const SizedBox(width: 4),
+          AppIcon(Icons.chevron_right_rounded, size: 18, color: muted),
         ],
       ),
+      onTap: () => _edit(context, ref, seconds),
     );
   }
 }
 
 /// ggy's fixed cadence is information, not a setting (ADR 0013).
-class _GgyIntervalTile extends StatelessWidget {
-  const _GgyIntervalTile();
+class _GgyIntervalRow extends StatelessWidget {
+  const _GgyIntervalRow();
 
   @override
   Widget build(BuildContext context) {
     final appLocalizations = context.appLocalizations;
-    return GlassSurface(
-      padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
-      child: Row(
-        children: [
-          const GlassIconBadge(icon: Icons.timer_rounded),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  appLocalizations.whitelistGgyInterval(
-                    GgyFirewall.pollInterval.inSeconds,
-                  ),
-                  style: context.textTheme.titleSmall,
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  appLocalizations.whitelistEntriesEmptyDesc,
-                  style: context.textTheme.bodySmall?.copyWith(
-                    color: context.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
+    return ListItem(
+      leading: AppIcon(
+        Icons.schedule_rounded,
+        size: 22,
+        color: context.colorScheme.onSurfaceVariant,
+      ),
+      title: Text(
+        appLocalizations.whitelistGgyInterval(
+          GgyFirewall.pollInterval.inSeconds,
+        ),
       ),
     );
   }
 }
 
-typedef _EntryRow = ({Po0TokenKind kind, int index, Po0TokenEntry entry});
+typedef _EntryRow = ({
+  Po0TokenKind kind,
+  int index,
+  Po0TokenEntry entry,
+  Po0TokenResult? result,
+});
 
-class _TokensSection extends ConsumerWidget {
-  const _TokensSection();
+class _EntriesSection extends ConsumerWidget {
+  const _EntriesSection();
 
   Future<void> _edit(WidgetRef ref, {_EntryRow? row}) async {
     final result = await dialogs
@@ -689,71 +638,89 @@ class _TokensSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final appLocalizations = context.appLocalizations;
     final setting = ref.watch(po0FirewallSettingProvider);
-    final rows = [
+    final statuses = ref.watch(
+      whitelistSummaryProvider.select((summary) => summary.entries),
+    );
+    final resultMap = <(Po0TokenKind, String), Po0TokenResult>{
+      for (final status in statuses)
+        if (status.result case final result?)
+          (
+            status.service == WhitelistService.ggy
+                ? Po0TokenKind.ggy
+                : Po0TokenKind.po0,
+            status.token.value,
+          ): result,
+    };
+    final rows = <_EntryRow>[
       for (final (index, entry) in setting.tokenEntries.indexed)
-        (kind: Po0TokenKind.po0, index: index, entry: entry),
+        (
+          kind: Po0TokenKind.po0,
+          index: index,
+          entry: entry,
+          result: resultMap[(Po0TokenKind.po0, entry.token.trim())],
+        ),
       for (final (index, entry) in setting.ggyEntries.indexed)
-        (kind: Po0TokenKind.ggy, index: index, entry: entry),
+        (
+          kind: Po0TokenKind.ggy,
+          index: index,
+          entry: entry,
+          result: resultMap[(Po0TokenKind.ggy, entry.token.trim())],
+        ),
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         GlassSectionLabel(
           appLocalizations.po0Tokens,
+          padding: const EdgeInsets.fromLTRB(6, 20, 0, 8),
           trailing: TextButton.icon(
             onPressed: () => _edit(ref),
             icon: const AppIcon(Icons.add_rounded, size: 18),
             label: Text(appLocalizations.po0AddToken),
           ),
-          padding: const EdgeInsets.fromLTRB(6, 16, 0, 6),
         ),
-        if (rows.isEmpty)
-          GlassButton(
-            padding: const EdgeInsets.all(16),
-            onTap: () => _edit(ref),
-            child: Row(
-              children: [
-                GlassIconBadge(
-                  icon: Icons.key_off_rounded,
-                  color: context.toneColor(GlassTone.warning),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+        GlassSurface(
+          child: Material(
+            type: MaterialType.transparency,
+            child: rows.isEmpty
+                ? ListItem(
+                    leading: AppIcon(
+                      Icons.key_off_rounded,
+                      size: 22,
+                      color: context.toneColor(GlassTone.warning),
+                    ),
+                    title: Text(appLocalizations.whitelistNoEntries),
+                    subtitle: Text(appLocalizations.whitelistEntriesEmptyDesc),
+                    trailing: AppIcon(
+                      Icons.add_rounded,
+                      size: 20,
+                      color: context.colorScheme.onSurfaceVariant,
+                    ),
+                    onTap: () => _edit(ref),
+                  )
+                : Column(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
-                        appLocalizations.whitelistNoEntries,
-                        style: context.textTheme.titleSmall,
-                      ),
-                      Text(
-                        appLocalizations.whitelistEntriesEmptyDesc,
-                        style: context.textTheme.bodySmall?.copyWith(
-                          color: context.colorScheme.onSurfaceVariant,
+                      for (final (index, row) in rows.indexed) ...[
+                        if (index > 0)
+                          const Divider(height: 0.5, indent: 48),
+                        _EntryRowTile(
+                          row: row,
+                          onEdit: () => _edit(ref, row: row),
+                          onDelete: () => _delete(context, ref, row),
                         ),
-                      ),
+                      ],
                     ],
                   ),
-                ),
-              ],
-            ),
           ),
-        for (final (index, row) in rows.indexed)
-          Padding(
-            padding: EdgeInsets.only(top: index == 0 ? 0 : 8),
-            child: _TokenEntryItem(
-              row: row,
-              onEdit: () => _edit(ref, row: row),
-              onDelete: () => _delete(context, ref, row),
-            ),
-          ),
+        ),
       ],
     );
   }
 }
 
-class _TokenEntryItem extends StatelessWidget {
-  const _TokenEntryItem({
+class _EntryRowTile extends StatelessWidget {
+  const _EntryRowTile({
     required this.row,
     required this.onEdit,
     required this.onDelete,
@@ -766,57 +733,208 @@ class _TokenEntryItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final appLocalizations = context.appLocalizations;
+    final textTheme = context.textTheme;
+    final colorScheme = context.colorScheme;
     final entry = row.entry;
+    final result = row.result;
     final isGgy = row.kind == Po0TokenKind.ggy;
     final label = Po0Token(entry.token).label;
+    final title = entry.name.isNotEmpty ? entry.name : label;
     final kindLabel = isGgy
         ? appLocalizations.whitelistGgyLink
         : appLocalizations.whitelistPo0Token;
-    return GlassButton(
-      padding: const EdgeInsets.fromLTRB(14, 10, 6, 10),
+    final tone = result == null
+        ? colorScheme.onSurfaceVariant
+        : context.toneColor(_toneOf(result.type));
+    final isFailure =
+        result != null &&
+        (result.type == Po0ResultType.rejected ||
+            result.type == Po0ResultType.error);
+    final limit = result?.limit;
+    final used = result?.whitelist.length ?? 0;
+    return InkWell(
       onTap: onEdit,
-      child: Row(
-        children: [
-          GlassIconBadge(
-            icon: isGgy ? Icons.link_rounded : Icons.key_rounded,
-            size: 36,
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
               children: [
-                Text(
-                  entry.name.isNotEmpty ? entry.name : label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: context.textTheme.titleSmall,
+                AppIcon(
+                  isGgy ? Icons.link_rounded : Icons.key_rounded,
+                  size: 20,
+                  color: tone,
                 ),
-                Text(
-                  '$kindLabel · $label',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: context.textTheme.bodySmall?.copyWith(
-                    color: context.colorScheme.onSurfaceVariant,
-                    fontFamily: FontFamily.jetBrainsMono.value,
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: textTheme.titleSmall,
                   ),
+                ),
+                if (result != null) ...[
+                  const SizedBox(width: 8),
+                  _StatusLabel(
+                    label: _chipLabelOf(appLocalizations, result.type),
+                    color: tone,
+                  ),
+                ],
+                const SizedBox(width: 4),
+                GlassIconButton(
+                  tooltip: appLocalizations.edit,
+                  onPressed: onEdit,
+                  icon: Icons.edit_outlined,
+                ),
+                GlassIconButton(
+                  tooltip: appLocalizations.delete,
+                  onPressed: onDelete,
+                  icon: Icons.delete_outline_rounded,
                 ),
               ],
             ),
-          ),
-          IconButton(
-            tooltip: appLocalizations.edit,
-            onPressed: onEdit,
-            icon: const AppIcon(Icons.edit_outlined),
-          ),
-          IconButton(
-            tooltip: appLocalizations.delete,
-            onPressed: onDelete,
-            icon: const AppIcon(Icons.delete_outline_rounded),
-          ),
-        ],
+            Padding(
+              padding: const EdgeInsets.only(left: 32, right: 8, top: 2),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '$kindLabel · $label',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: textTheme.bodySmall?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                      fontFamily: FontFamily.jetBrainsMono.value,
+                    ),
+                  ),
+                  if (result != null) ...[
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          _resultSummaryOf(appLocalizations, result),
+                          style: textTheme.bodySmall?.copyWith(
+                            color: isFailure
+                                ? tone
+                                : colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                        if (limit != null && limit > 0)
+                          Text(
+                            appLocalizations.po0Usage(used, limit),
+                            style: textTheme.labelSmall?.copyWith(
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                      ],
+                    ),
+                    if (result.whitelist.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          for (final ipEntry in result.whitelist)
+                            _WhitelistIpTag(
+                              entry: ipEntry,
+                              isCurrent: sameC24(ipEntry.ip, result.currentIp),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
+  }
+}
+
+class _StatusLabel extends StatelessWidget {
+  const _StatusLabel({required this.label, required this.color});
+
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        DecoratedBox(
+          decoration: ShapeDecoration(color: color, shape: AppShape.circle),
+          child: const SizedBox.square(dimension: 6),
+        ),
+        const SizedBox(width: 5),
+        Text(
+          label,
+          style: context.textTheme.labelMedium?.copyWith(
+            color: color,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _WhitelistIpTag extends StatelessWidget {
+  const _WhitelistIpTag({required this.entry, required this.isCurrent});
+
+  final Po0WhitelistEntry entry;
+  final bool isCurrent;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = context.colorScheme;
+    final slot = entry.slot;
+    final bg = isCurrent
+        ? colorScheme.primaryContainer.withValues(
+            alpha: context.glass.isDark ? 0.5 : 0.7,
+          )
+        : colorScheme.surfaceContainerHighest;
+    final fg = isCurrent
+        ? colorScheme.onPrimaryContainer
+        : colorScheme.onSurfaceVariant;
+    final icon = isCurrent
+        ? Icons.my_location_rounded
+        : slot != null
+        ? Icons.push_pin_rounded
+        : null;
+    final tag = DecoratedBox(
+      decoration: ShapeDecoration(color: bg, shape: AppShape.small),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (icon != null) ...[
+              AppIcon(icon, size: 12, color: fg),
+              const SizedBox(width: 4),
+            ],
+            Text(
+              slot == null ? entry.ip : '${entry.ip} · $slot',
+              maxLines: 1,
+              style: context.textTheme.labelSmall?.copyWith(
+                color: fg,
+                fontFamily: FontFamily.jetBrainsMono.value,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    return isCurrent
+        ? Tooltip(message: context.appLocalizations.po0CurrentExit, child: tag)
+        : tag;
   }
 }
 
@@ -966,188 +1084,6 @@ class _TokenEntryDialogState extends State<_TokenEntryDialog> {
   }
 }
 
-class _TokenResults extends ConsumerWidget {
-  const _TokenResults();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final statuses = ref
-        .watch(whitelistSummaryProvider.select((summary) => summary.entries))
-        .where((status) => status.result != null)
-        .toList();
-    if (statuses.isEmpty) {
-      return const SizedBox.shrink();
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        GlassSectionLabel(context.appLocalizations.po0Whitelist),
-        for (final (index, status) in statuses.indexed)
-          Padding(
-            padding: EdgeInsets.only(top: index == 0 ? 0 : 10),
-            child: FadeScaleEnterBox(child: _TokenCard(status: status)),
-          ),
-      ],
-    );
-  }
-}
-
-class _TokenCard extends StatelessWidget {
-  const _TokenCard({required this.status});
-
-  final WhitelistEntryStatus status;
-
-  String _summary(AppLocalizations appLocalizations) {
-    final result = status.result!;
-    final ip = result.currentIp ?? appLocalizations.unknown;
-    final message = result.message ?? '';
-    return switch (result.type) {
-      Po0ResultType.applied => appLocalizations.po0ResultApplied(ip),
-      Po0ResultType.notApplied => appLocalizations.po0ResultNotApplied(ip),
-      Po0ResultType.disabled => appLocalizations.po0ResultDisabled,
-      Po0ResultType.rejected => appLocalizations.po0ResultRejected(message),
-      Po0ResultType.error => appLocalizations.po0ResultError(message),
-    };
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final appLocalizations = context.appLocalizations;
-    final textTheme = context.textTheme;
-    final colorScheme = context.colorScheme;
-    final result = status.result!;
-    final tone = context.toneColor(_toneOf(result.type));
-    final limit = result.limit;
-    final used = result.whitelist.length;
-    final isGgy = status.service == WhitelistService.ggy;
-    return GlassSurface(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 40,
-                height: 26,
-                alignment: Alignment.center,
-                decoration: ShapeDecoration(
-                  color: tone.withValues(alpha: 0.16),
-                  shape: AppShape.small,
-                ),
-                child: Text(
-                  isGgy ? 'ggy' : 'po0',
-                  style: textTheme.labelSmall?.copyWith(
-                    color: tone,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  status.entry.name.isNotEmpty
-                      ? status.entry.name
-                      : status.token.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: textTheme.titleMedium,
-                ),
-              ),
-              GlassPill(
-                color: tone,
-                label: switch (result.type) {
-                  Po0ResultType.applied => appLocalizations.po0ChipApplied,
-                  Po0ResultType.notApplied =>
-                    appLocalizations.po0ChipNotApplied,
-                  Po0ResultType.disabled => appLocalizations.po0ChipDisabled,
-                  Po0ResultType.rejected => appLocalizations.po0ChipRejected,
-                  Po0ResultType.error => appLocalizations.po0ChipError,
-                },
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Text(
-            _summary(appLocalizations),
-            style: textTheme.bodyMedium?.copyWith(
-              color: colorScheme.onSurfaceVariant,
-            ),
-          ),
-          if (limit != null && limit > 0) ...[
-            const SizedBox(height: 14),
-            Row(
-              children: [
-                Expanded(
-                  child: TweenAnimationBuilder<double>(
-                    tween: Tween(
-                      begin: 0,
-                      end: (used / limit).clamp(0, 1).toDouble(),
-                    ),
-                    duration: Durations.long2,
-                    curve: Easing.emphasizedDecelerate,
-                    builder: (_, value, _) => LinearProgressIndicator(
-                      value: value,
-                      minHeight: 6,
-                      color: tone,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Text(
-                  appLocalizations.po0Usage(used, limit),
-                  style: textTheme.labelMedium?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-          ],
-          if (result.whitelist.isNotEmpty) ...[
-            const SizedBox(height: 14),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final entry in result.whitelist)
-                  _EntryChip(
-                    entry: entry,
-                    isCurrent: sameC24(entry.ip, result.currentIp),
-                  ),
-              ],
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-class _EntryChip extends StatelessWidget {
-  const _EntryChip({required this.entry, required this.isCurrent});
-
-  final Po0WhitelistEntry entry;
-  final bool isCurrent;
-
-  @override
-  Widget build(BuildContext context) {
-    final slot = entry.slot;
-    final chip = GlassPill(
-      icon: isCurrent
-          ? Icons.my_location_rounded
-          : slot != null
-          ? Icons.push_pin_rounded
-          : null,
-      color: isCurrent ? null : context.colorScheme.onSurfaceVariant,
-      label: slot == null ? entry.ip : '${entry.ip} · $slot',
-      monospace: true,
-    );
-    return isCurrent
-        ? Tooltip(message: context.appLocalizations.po0CurrentExit, child: chip)
-        : chip;
-  }
-}
-
 class _DirectTip extends StatelessWidget {
   const _DirectTip();
 
@@ -1155,7 +1091,7 @@ class _DirectTip extends StatelessWidget {
   Widget build(BuildContext context) {
     final color = context.colorScheme.onSurfaceVariant;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(6, 20, 6, 0),
+      padding: const EdgeInsets.fromLTRB(8, 16, 8, 0),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

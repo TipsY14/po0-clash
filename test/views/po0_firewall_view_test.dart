@@ -163,7 +163,7 @@ void main() {
     );
   });
 
-  testWidgets('summarises the run and renders one card per result', (
+  testWidgets('summarises the run and merges each result into its entry row', (
     tester,
   ) async {
     final fakes = await _pump(
@@ -174,9 +174,9 @@ void main() {
 
     expect(find.text('1/2 whitelisted'), findsOneWidget);
     expect(find.text('po0 check interval'), findsOneWidget);
-    expect(find.text('Home'), findsNWidgets(2));
+    expect(find.text('Home'), findsOneWidget);
     expect(find.text('po0 token · pgnfw_1a2b3c…'), findsOneWidget);
-    expect(find.text('pgnfw_9f8e7d…'), findsNWidgets(2));
+    expect(find.text('pgnfw_9f8e7d…'), findsOneWidget);
     expect(find.text('Whitelisted'), findsOneWidget);
     expect(find.text('Failed'), findsOneWidget);
     expect(find.byIcon(Icons.push_pin_rounded), findsOneWidget);
@@ -383,7 +383,8 @@ void main() {
             po0State: Po0FirewallState(results: isGgy ? [] : [result]),
             ggyState: Po0FirewallState(results: isGgy ? [result] : []),
           );
-          expect(find.text(previousName), findsNWidgets(2));
+          expect(find.text(previousName), findsOneWidget);
+          expect(find.text('Whitelisted'), findsOneWidget);
           await tester.tap(find.byTooltip('Edit').at(isGgy ? 2 : 0));
           await tester.pumpAndSettle();
           await tester.enterText(find.byType(TextFormField).at(1), name);
@@ -393,7 +394,8 @@ void main() {
           final title = name.isEmpty
               ? Po0Token(result.tokenValue!).label
               : name;
-          expect(find.text(title), findsNWidgets(2));
+          expect(find.text(title), findsOneWidget);
+          expect(find.text('Whitelisted'), findsOneWidget);
           expect(find.text(previousName), findsNothing);
           expect(fakes.po0.whitelists, 0);
           expect(fakes.po0.queries, 0);
@@ -500,11 +502,11 @@ void main() {
     tester,
   ) async {
     await _pump(tester, props: _po0Only);
-    expect(find.byType(GlassSurface), findsWidgets);
+    expect(find.byType(GlassSurface), findsNWidgets(2));
     expect(find.byType(SurfaceCard), findsNothing);
     final auto = find.ancestor(
       of: find.text('Auto whitelist'),
-      matching: find.byType(GlassButton),
+      matching: find.byType(ListTile),
     );
     await tester.tap(auto);
     await tester.pumpAndSettle();
@@ -512,7 +514,13 @@ void main() {
   });
 
   testWidgets('lays out narrow without overflowing', (tester) async {
-    await _pump(tester, props: _mixed, width: 380, settle: false);
+    await _pump(
+      tester,
+      props: _mixed,
+      po0State: Po0FirewallState(lastRunAt: DateTime.now(), results: _results),
+      width: 380,
+      settle: false,
+    );
     await tester.pump();
     expect(tester.takeException(), isNull);
   });
