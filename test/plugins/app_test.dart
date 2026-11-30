@@ -197,4 +197,48 @@ void main() {
       expect(await App().requestInstalledAppsPermission(), isFalse);
     },
   );
+
+  test('forwards Android OTA update method calls and arguments', () async {
+    final calls = <MethodCall>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          calls.add(call);
+          switch (call.method) {
+            case 'getSupportedAbis':
+              return <String>['arm64-v8a', 'armeabi-v7a'];
+            case 'getUpdateCacheDir':
+              return '/cache/updates';
+            default:
+              return true;
+          }
+        });
+
+    final app = App();
+    expect(await app.getSupportedAbis(), ['arm64-v8a', 'armeabi-v7a']);
+    expect(await app.getUpdateCacheDir(), '/cache/updates');
+    expect(await app.canRequestPackageInstalls(), isTrue);
+    expect(await app.openInstallPermissionSettings(), isTrue);
+    expect(await app.installApk('/cache/updates/app.apk'), isTrue);
+
+    expect(calls.map((c) => c.method).toList(), [
+      'getSupportedAbis',
+      'getUpdateCacheDir',
+      'canRequestPackageInstalls',
+      'openInstallPermissionSettings',
+      'installApk',
+    ]);
+    expect(calls.last.arguments, {'path': '/cache/updates/app.apk'});
+  });
+
+  test('falls back safely when OTA method calls return null', () async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (_) async => null);
+
+    final app = App();
+    expect(await app.getSupportedAbis(), isEmpty);
+    expect(await app.getUpdateCacheDir(), isNull);
+    expect(await app.canRequestPackageInstalls(), isFalse);
+    expect(await app.openInstallPermissionSettings(), isFalse);
+    expect(await app.installApk('/cache/updates/a.apk'), isFalse);
+  });
 }
