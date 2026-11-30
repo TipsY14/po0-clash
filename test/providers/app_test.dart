@@ -519,7 +519,7 @@ void main() {
 }
 
 class _DelayedCancelIpAdapter implements HttpClientAdapter {
-  static const _sourceCount = 7;
+  static const _sourceCount = 2;
 
   int _requestCount = 0;
 

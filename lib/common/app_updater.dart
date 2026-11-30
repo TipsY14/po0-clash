@@ -94,6 +94,13 @@ const _allArchTokens = [
   'x86',
 ];
 
+bool _matchesAbiToken(String lowerName, String token) {
+  final pattern = RegExp(
+    '(?:^|[^a-z0-9_])${RegExp.escape(token)}(?![a-z0-9_]|-64)',
+  );
+  return pattern.hasMatch(lowerName);
+}
+
 ReleaseAsset? selectAndroidApkAsset(
   List<ReleaseAsset> assets,
   List<String> supportedAbis,
@@ -111,7 +118,7 @@ ReleaseAsset? selectAndroidApkAsset(
     final tokens = _abiTokens[abi.toLowerCase()] ?? [abi.toLowerCase()];
     for (final apk in apks) {
       final lower = apk.name.toLowerCase();
-      if (tokens.any(lower.contains)) {
+      if (tokens.any((token) => _matchesAbiToken(lower, token))) {
         return apk;
       }
     }
@@ -119,7 +126,10 @@ ReleaseAsset? selectAndroidApkAsset(
 
   for (final apk in apks) {
     final lower = apk.name.toLowerCase();
-    if (lower.contains('universal') || !_allArchTokens.any(lower.contains)) {
+    final hasKnownArch = _allArchTokens.any(
+      (token) => _matchesAbiToken(lower, token),
+    );
+    if (lower.contains('universal') || !hasKnownArch) {
       return apk;
     }
   }
