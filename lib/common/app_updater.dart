@@ -178,17 +178,16 @@ String formatDownloadSize(int bytes) {
   return '${value.toStringAsFixed(1)} ${units[unitIndex]}';
 }
 
-typedef ApkDownloadFn = Future<void> Function(
-  String url,
-  String savePath, {
-  ProgressCallback? onReceiveProgress,
-  CancelToken? cancelToken,
-});
+typedef ApkDownloadFn =
+    Future<void> Function(
+      String url,
+      String savePath, {
+      ProgressCallback? onReceiveProgress,
+      CancelToken? cancelToken,
+    });
 
-typedef UpdateTextFetchFn = Future<String?> Function(
-  String url, {
-  CancelToken? cancelToken,
-});
+typedef UpdateTextFetchFn =
+    Future<String?> Function(String url, {CancelToken? cancelToken});
 
 Future<String> downloadAndVerifyApk({
   required AppUpdateInfo info,

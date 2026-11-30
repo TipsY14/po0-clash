@@ -177,13 +177,11 @@ void main() {
       }
     });
 
-    test(
-      'cleans stale files, downloads, verifies sha256, and renames',
-      () async {
-        final staleApk = File(p.join(tempDir.path, 'old.apk'))
-          ..writeAsStringSync('x');
-      final stalePart = File(p.join(tempDir.path, 'stale.part'))
-        ..writeAsStringSync('y');
+    test('cleans stale files, verifies sha256, and renames', () async {
+      final staleApk = File(p.join(tempDir.path, 'old.apk'));
+      staleApk.writeAsStringSync('x');
+      final stalePart = File(p.join(tempDir.path, 'stale.part'));
+      stalePart.writeAsStringSync('y');
       final bytes = utf8.encode('fake-apk-binary-payload');
       final digest = sha256.convert(bytes).toString();
       const apk = ReleaseAsset(
@@ -191,29 +189,35 @@ void main() {
         downloadUrl: 'https://example.com/arm64.apk',
         size: 23,
       );
-      final info = AppUpdateInfo(
+      const info = AppUpdateInfo(
         version: '6.4.5',
         tagName: 'v6.4.5',
         body: null,
         htmlUrl: 'https://example.com/release',
         apkAsset: apk,
-        sha256Asset: const ReleaseAsset(
+        sha256Asset: ReleaseAsset(
           name: 'po0-clash-6.4.5-android-sha256.txt',
           downloadUrl: 'https://example.com/sha256.txt',
           size: 120,
         ),
       );
 
+      Future<void> downloadMock(
+        String url,
+        String savePath, {
+        ProgressCallback? onReceiveProgress,
+        CancelToken? cancelToken,
+      }) async {
+        await File(savePath).writeAsBytes(bytes);
+        onReceiveProgress?.call(bytes.length, bytes.length);
+      }
+
       final path = await downloadAndVerifyApk(
         info: info,
         apkAsset: apk,
         saveDir: tempDir.path,
         onProgress: (_, _) {},
-        downloadFile:
-            (url, savePath, {onReceiveProgress, cancelToken}) async {
-              await File(savePath).writeAsBytes(bytes);
-              onReceiveProgress?.call(bytes.length, bytes.length);
-            },
+        downloadFile: downloadMock,
         fetchText: (url, {cancelToken}) async {
           return '$digest  ${apk.name}\n';
         },
@@ -245,16 +249,22 @@ void main() {
         ),
       );
 
+      Future<void> downloadMock(
+        String url,
+        String savePath, {
+        ProgressCallback? onReceiveProgress,
+        CancelToken? cancelToken,
+      }) async {
+        await File(savePath).writeAsBytes(bytes);
+      }
+
       await expectLater(
         () => downloadAndVerifyApk(
           info: info,
           apkAsset: apk,
           saveDir: tempDir.path,
           onProgress: (_, _) {},
-          downloadFile:
-              (url, savePath, {onReceiveProgress, cancelToken}) async {
-                await File(savePath).writeAsBytes(bytes);
-              },
+          downloadFile: downloadMock,
           fetchText: (url, {cancelToken}) async => '${'0' * 64}  ${apk.name}',
         ),
         throwsStateError,
@@ -281,16 +291,22 @@ void main() {
         sha256Asset: null,
       );
 
+      Future<void> downloadMock(
+        String url,
+        String savePath, {
+        ProgressCallback? onReceiveProgress,
+        CancelToken? cancelToken,
+      }) async {
+        await File(savePath).writeAsBytes(bytes);
+      }
+
       await expectLater(
         () => downloadAndVerifyApk(
           info: info,
           apkAsset: apk,
           saveDir: tempDir.path,
           onProgress: (_, _) {},
-          downloadFile:
-              (url, savePath, {onReceiveProgress, cancelToken}) async {
-                await File(savePath).writeAsBytes(bytes);
-              },
+          downloadFile: downloadMock,
         ),
         throwsStateError,
       );
@@ -315,20 +331,26 @@ void main() {
         sha256Asset: null,
       );
 
+      Future<void> downloadMock(
+        String url,
+        String savePath, {
+        ProgressCallback? onReceiveProgress,
+        CancelToken? cancelToken,
+      }) async {
+        await File(savePath).writeAsString('partial');
+        throw DioException(
+          requestOptions: RequestOptions(path: url),
+          type: DioExceptionType.cancel,
+        );
+      }
+
       await expectLater(
         () => downloadAndVerifyApk(
           info: info,
           apkAsset: apk,
           saveDir: tempDir.path,
           onProgress: (_, _) {},
-          downloadFile:
-              (url, savePath, {onReceiveProgress, cancelToken}) async {
-                await File(savePath).writeAsString('partial');
-                throw DioException(
-                  requestOptions: RequestOptions(path: url),
-                  type: DioExceptionType.cancel,
-                );
-              },
+          downloadFile: downloadMock,
         ),
         throwsA(
           isA<DioException>().having(

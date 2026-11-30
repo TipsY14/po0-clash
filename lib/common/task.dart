@@ -187,25 +187,24 @@ Future<({String yaml, String md5})> _makeRealProfileTask(
   rawConfig['log-level'] = realPatchConfig.logLevel.name;
   rawConfig['port'] = 0;
   rawConfig['socks-port'] = 0;
+  var keepAliveInterval = realPatchConfig.keepAliveInterval;
   if (Platform.isAndroid) {
     rawConfig['keep-alive-idle'] = 600;
-    rawConfig['keep-alive-interval'] =
-        realPatchConfig.keepAliveInterval < 60
-        ? 60
-        : realPatchConfig.keepAliveInterval;
-  } else {
-    rawConfig['keep-alive-interval'] = realPatchConfig.keepAliveInterval;
+    if (keepAliveInterval < 60) {
+      keepAliveInterval = 60;
+    }
   }
+  rawConfig['keep-alive-interval'] = keepAliveInterval;
   rawConfig['mixed-port'] = realPatchConfig.mixedPort;
   rawConfig['port'] = realPatchConfig.port;
   rawConfig['socks-port'] = realPatchConfig.socksPort;
   rawConfig['redir-port'] = realPatchConfig.redirPort;
   rawConfig['tproxy-port'] = realPatchConfig.tproxyPort;
-  rawConfig['find-process-mode'] =
-      Platform.isAndroid &&
-          realPatchConfig.findProcessMode == FindProcessMode.always
-      ? 'strict'
-      : realPatchConfig.findProcessMode.name;
+  var processMode = realPatchConfig.findProcessMode;
+  if (Platform.isAndroid && processMode == FindProcessMode.always) {
+    processMode = FindProcessMode.strict;
+  }
+  rawConfig['find-process-mode'] = processMode.name;
   rawConfig['allow-lan'] = realPatchConfig.allowLan;
   // The app owns local inbound authentication; a profile-provided
   // skip-auth-prefixes could silently exempt loopback and defeat it.
