@@ -34,17 +34,14 @@ void main() {
       expect(result, isNotNull);
       expect(result!.systemProxy, isFalse);
       expect(result.accessControlProps.enable, isTrue);
-      expect(
-        result.accessControlProps.mode,
-        AccessControlMode.rejectSelected,
-      );
+      expect(result.accessControlProps.mode, AccessControlMode.rejectSelected);
       expect(result.accessControlProps.rejectList, [
         'com.eg.android.AlipayGphone',
         'com.tencent.mm',
       ]);
     });
 
-    test('preserves existing access control while disabling systemProxy', () async {
+    test('preserves existing access control props', () async {
       const existing = VpnProps(
         systemProxy: true,
         accessControlProps: AccessControlProps(

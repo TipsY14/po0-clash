@@ -616,7 +616,7 @@ void main() {
   });
 
   group('optimizeAndroidProfileConfig', () {
-    test('relaxes auto-group and provider probes and disables tcpConcurrent', () {
+    test('relaxes auto-group and provider health checks', () {
       final rawConfig = <String, dynamic>{
         'tcp-concurrent': true,
         'proxy-groups': [
