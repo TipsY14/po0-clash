@@ -63,6 +63,9 @@ class GgyFirewall extends _$GgyFirewall with WhitelistScheduler {
   String get _tag => 'ggy firewall';
 
   @override
+  bool get isGgyScheduler => true;
+
+  @override
   bool _enabledIn(Po0FirewallProps setting) => setting.enable;
 
   @override
@@ -197,7 +200,15 @@ mixin WhitelistScheduler {
 
   Duration _intervalIn(Po0FirewallProps setting);
 
+  @protected
+  bool get adaptivePolling => system.isAndroid;
+
+  @protected
+  bool get isGgyScheduler => false;
+
   Timer? _timer;
+  Timer? _networkDebounceTimer;
+  DateTime? _screenOffAt;
   bool _started = false;
   bool _screenOn = true;
   bool _inFlight = false;
@@ -206,13 +217,19 @@ mixin WhitelistScheduler {
   int _routingVersion = 0;
   Po0RunKind? _queued;
   int _failures = 0;
+  int _stableStreak = 0;
+  String _lastStableIpSignature = '';
   final _signatures = <String, String>{};
 
   Po0FirewallProps get _setting => ref.read(po0FirewallSettingProvider);
 
   @protected
   Po0FirewallState buildScheduler() {
-    ref.onDispose(_cancelTimer);
+    ref.onDispose(() {
+      _cancelTimer();
+      _networkDebounceTimer?.cancel();
+      _networkDebounceTimer = null;
+    });
     ref.listen(po0FirewallSettingProvider, _handleSettingChanged);
     return const Po0FirewallState();
   }
@@ -241,8 +258,21 @@ mixin WhitelistScheduler {
     }
     _screenOn = value;
     if (value) {
-      pollNow();
+      final screenOffAt = _screenOffAt;
+      _screenOffAt = null;
+      final quickWake =
+          adaptivePolling &&
+          screenOffAt != null &&
+          now().difference(screenOffAt) < const Duration(seconds: 15) &&
+          _failures == 0 &&
+          state.lastRunAt != null;
+      if (quickWake) {
+        _scheduleNext();
+      } else {
+        pollNow();
+      }
     } else {
+      _screenOffAt = now();
       _cancelTimer();
     }
   }
@@ -251,9 +281,23 @@ mixin WhitelistScheduler {
     if (!_started || !_enabledIn(_setting)) {
       return;
     }
-    ref.read(po0FirewallClientProvider).resetConnections();
+    _stableStreak = 0;
+    _lastStableIpSignature = '';
     _failures = 0;
-    pollNow();
+    _networkDebounceTimer?.cancel();
+    if (!adaptivePolling) {
+      ref.read(po0FirewallClientProvider).resetConnections();
+      pollNow();
+      return;
+    }
+    _networkDebounceTimer = Timer(const Duration(milliseconds: 400), () {
+      _networkDebounceTimer = null;
+      if (!ref.mounted || !_started || !_enabledIn(_setting)) {
+        return;
+      }
+      ref.read(po0FirewallClientProvider).resetConnections();
+      pollNow();
+    });
   }
 
   Future<void> whitelist() => _run(Po0RunKind.whitelist);
@@ -394,6 +438,21 @@ mixin WhitelistScheduler {
     _failures = results.any((it) => it.type == Po0ResultType.error)
         ? _failures + 1
         : 0;
+    final allApplied =
+        results.isNotEmpty &&
+        results.every((it) => it.type == Po0ResultType.applied);
+    final ipSignature = results.map((it) => it.currentIp ?? '').join('|');
+    if (allApplied &&
+        added.isEmpty &&
+        ipSignature.isNotEmpty &&
+        ipSignature == _lastStableIpSignature) {
+      _stableStreak++;
+    } else {
+      _stableStreak = allApplied && added.isEmpty && ipSignature.isNotEmpty
+          ? 1
+          : 0;
+      _lastStableIpSignature = ipSignature;
+    }
     final queued = _queued;
     _queued = null;
     state = Po0FirewallState(
@@ -433,17 +492,55 @@ mixin WhitelistScheduler {
         _entriesIn(setting).isEmpty) {
       return;
     }
-    _timer = Timer(nextDelayFor(_failures, _intervalIn(setting)), pollNow);
+    _timer = Timer(
+      nextDelayFor(
+        _failures,
+        _intervalIn(setting),
+        stableStreak: adaptivePolling ? _stableStreak : 0,
+        isGgy: isGgyScheduler,
+      ),
+      pollNow,
+    );
   }
 
   @visibleForTesting
-  static Duration nextDelayFor(int failures, Duration interval) {
-    if (failures == 0) {
+  static Duration nextDelayFor(
+    int failures,
+    Duration interval, {
+    int stableStreak = 0,
+    bool isGgy = false,
+  }) {
+    if (failures > 0) {
+      final backoff = interval * (1 << min(failures, 5));
+      final cap = interval > maxBackoff ? interval : maxBackoff;
+      return backoff < cap ? backoff : cap;
+    }
+    if (stableStreak < 2) {
       return interval;
     }
-    final backoff = interval * (1 << min(failures, 5));
-    final cap = interval > maxBackoff ? interval : maxBackoff;
-    return backoff < cap ? backoff : cap;
+    if (isGgy) {
+      final step = switch (stableStreak) {
+        2 => const Duration(seconds: 30),
+        3 => const Duration(seconds: 60),
+        4 => const Duration(seconds: 120),
+        _ => const Duration(seconds: 300),
+      };
+      return step > interval ? step : interval;
+    }
+    final multiplier = switch (stableStreak) {
+      2 => 2,
+      3 => 6,
+      4 => 12,
+      _ => 24,
+    };
+    final relaxed = interval * multiplier;
+    const floor = Duration(seconds: 15);
+    final cap = interval > const Duration(seconds: 180)
+        ? interval
+        : const Duration(seconds: 180);
+    final candidate = relaxed < floor ? floor : relaxed;
+    final bounded = candidate < cap ? candidate : cap;
+    return bounded > interval ? bounded : interval;
   }
 
   void _log(

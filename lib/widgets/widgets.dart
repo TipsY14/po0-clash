@@ -48,4 +48,5 @@ export 'selection_badge.dart';
 export 'elastic_press.dart';
 export 'upstream_surface.dart';
 export 'traffic_chart.dart';
+export 'update_dialog.dart';
 export 'skeleton.dart';

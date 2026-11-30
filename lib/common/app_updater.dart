@@ -1,0 +1,338 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
+import 'package:dio/dio.dart';
+import 'package:fl_clash/common/common.dart';
+import 'package:path/path.dart' as p;
+
+class ReleaseAsset {
+  final String name;
+  final String downloadUrl;
+  final int size;
+
+  const ReleaseAsset({
+    required this.name,
+    required this.downloadUrl,
+    required this.size,
+  });
+
+  factory ReleaseAsset.fromJson(Map<String, dynamic> json) {
+    return ReleaseAsset(
+      name: json['name'] as String? ?? '',
+      downloadUrl: json['browser_download_url'] as String? ?? '',
+      size: (json['size'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+class AppUpdateInfo {
+  final String version;
+  final String tagName;
+  final String? body;
+  final String htmlUrl;
+  final ReleaseAsset? apkAsset;
+  final ReleaseAsset? sha256Asset;
+
+  const AppUpdateInfo({
+    required this.version,
+    required this.tagName,
+    required this.body,
+    required this.htmlUrl,
+    required this.apkAsset,
+    required this.sha256Asset,
+  });
+
+  factory AppUpdateInfo.fromReleaseJson(
+    Map<String, dynamic> json, {
+    List<String> supportedAbis = const [],
+  }) {
+    final tagName = json['tag_name'] as String? ?? '';
+    final rawAssets = json['assets'];
+    final assets = <ReleaseAsset>[
+      if (rawAssets is List)
+        for (final item in rawAssets)
+          if (item is Map)
+            ReleaseAsset.fromJson(Map<String, dynamic>.from(item)),
+    ];
+    final apkAsset = selectAndroidApkAsset(assets, supportedAbis);
+    final sha256Asset = apkAsset != null
+        ? findSha256Asset(assets, apkAsset.name)
+        : null;
+    final version = tagName.startsWith('v') ? tagName.substring(1) : tagName;
+    final htmlUrl =
+        json['html_url'] as String? ??
+        'https://github.com/$updateRepository/releases/latest';
+    return AppUpdateInfo(
+      version: version,
+      tagName: tagName,
+      body: json['body'] as String?,
+      htmlUrl: htmlUrl,
+      apkAsset: apkAsset,
+      sha256Asset: sha256Asset,
+    );
+  }
+}
+
+const _abiTokens = <String, List<String>>{
+  'arm64-v8a': ['arm64-v8a', 'arm64'],
+  'armeabi-v7a': ['armeabi-v7a', 'armeabi', 'arm-v7a', 'v7a'],
+  'x86_64': ['x86_64', 'x64', 'amd64'],
+  'x86': ['x86'],
+};
+
+const _allArchTokens = [
+  'arm64-v8a',
+  'arm64',
+  'armeabi-v7a',
+  'armeabi',
+  'arm-v7a',
+  'x86_64',
+  'x64',
+  'amd64',
+  'x86',
+];
+
+ReleaseAsset? selectAndroidApkAsset(
+  List<ReleaseAsset> assets,
+  List<String> supportedAbis,
+) {
+  final apks = assets
+      .where(
+        (asset) =>
+            asset.name.toLowerCase().endsWith('.apk') &&
+            asset.downloadUrl.isNotEmpty,
+      )
+      .toList();
+  if (apks.isEmpty) return null;
+
+  for (final abi in supportedAbis) {
+    final tokens = _abiTokens[abi.toLowerCase()] ?? [abi.toLowerCase()];
+    for (final apk in apks) {
+      final lower = apk.name.toLowerCase();
+      if (tokens.any(lower.contains)) {
+        return apk;
+      }
+    }
+  }
+
+  for (final apk in apks) {
+    final lower = apk.name.toLowerCase();
+    if (lower.contains('universal') || !_allArchTokens.any(lower.contains)) {
+      return apk;
+    }
+  }
+  return null;
+}
+
+ReleaseAsset? findSha256Asset(List<ReleaseAsset> assets, String apkName) {
+  final lowerApk = apkName.toLowerCase();
+  for (final asset in assets) {
+    final lower = asset.name.toLowerCase();
+    if (lower == '$lowerApk.sha256' || lower == '$lowerApk-sha256.txt') {
+      return asset;
+    }
+  }
+  for (final asset in assets) {
+    final lower = asset.name.toLowerCase();
+    if (lower.contains('sha256') && lower.endsWith('.txt')) {
+      return asset;
+    }
+  }
+  return null;
+}
+
+final _sha256LinePattern = RegExp(
+  r'([0-9a-fA-F]{64})\s+\*?([^\s]+)|([^\s:]+)\s*:\s*([0-9a-fA-F]{64})',
+);
+
+String? parseSha256ForFile(String checksumText, String fileName) {
+  final targetBase = p.basename(fileName).toLowerCase();
+  for (final rawLine in LineSplitter.split(checksumText)) {
+    final line = rawLine.trim();
+    if (line.isEmpty) continue;
+    final match = _sha256LinePattern.firstMatch(line);
+    if (match == null) continue;
+    final hash = (match.group(1) ?? match.group(4))?.toLowerCase();
+    final candidate = p.basename(match.group(2) ?? match.group(3) ?? '');
+    if (hash != null && candidate.toLowerCase() == targetBase) {
+      return hash;
+    }
+  }
+  return null;
+}
+
+String formatDownloadSize(int bytes) {
+  if (bytes <= 0) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB'];
+  var value = bytes.toDouble();
+  var unitIndex = 0;
+  while (value >= 1024 && unitIndex < units.length - 1) {
+    value /= 1024;
+    unitIndex++;
+  }
+  if (unitIndex == 0) {
+    return '${value.toInt()} ${units[unitIndex]}';
+  }
+  return '${value.toStringAsFixed(1)} ${units[unitIndex]}';
+}
+
+typedef ApkDownloadFn = Future<void> Function(
+  String url,
+  String savePath, {
+  ProgressCallback? onReceiveProgress,
+  CancelToken? cancelToken,
+});
+
+typedef UpdateTextFetchFn = Future<String?> Function(
+  String url, {
+  CancelToken? cancelToken,
+});
+
+Future<String> downloadAndVerifyApk({
+  required AppUpdateInfo info,
+  required ReleaseAsset apkAsset,
+  required String saveDir,
+  required void Function(int received, int total) onProgress,
+  CancelToken? cancelToken,
+  ApkDownloadFn? downloadFile,
+  UpdateTextFetchFn? fetchText,
+}) async {
+  final dir = Directory(saveDir);
+  if (!dir.existsSync()) {
+    await dir.create(recursive: true);
+  }
+  final targetPath = p.join(dir.path, p.basename(apkAsset.name));
+  final partPath = '$targetPath.part';
+
+  await for (final entity in dir.list(followLinks: false)) {
+    if (entity is File && entity.path != targetPath) {
+      final lower = entity.path.toLowerCase();
+      if (lower.endsWith('.apk') || lower.endsWith('.part')) {
+        try {
+          await entity.delete();
+        } catch (_) {}
+      }
+    }
+  }
+
+  final downloader = downloadFile ?? request.downloadFileWithFallback;
+  final candidateUrls = <String>[
+    apkAsset.downloadUrl,
+    if (updateMirrorPrefix.isNotEmpty)
+      '$updateMirrorPrefix${apkAsset.downloadUrl}',
+  ];
+
+  Object? downloadError;
+  var downloaded = false;
+  for (final url in candidateUrls) {
+    try {
+      await downloader(
+        url,
+        partPath,
+        onReceiveProgress: onProgress,
+        cancelToken: cancelToken,
+      );
+      downloaded = true;
+      break;
+    } catch (error) {
+      if (error is DioException && error.type == DioExceptionType.cancel) {
+        await _deleteQuietly(partPath);
+        rethrow;
+      }
+      downloadError = error;
+      await _deleteQuietly(partPath);
+    }
+  }
+  if (!downloaded) {
+    throw downloadError ?? StateError('APK download failed');
+  }
+
+  final partFile = File(partPath);
+  final actualSize = partFile.existsSync() ? partFile.lengthSync() : 0;
+  if (actualSize <= 0) {
+    await _deleteQuietly(partPath);
+    throw StateError('Downloaded APK file is empty');
+  }
+
+  final textFetcher =
+      fetchText ??
+      (String url, {CancelToken? cancelToken}) async {
+        final response = await request.getTextWithFallback(
+          url,
+          cancelToken: cancelToken,
+        );
+        return response.data;
+      };
+  String? expectedHash;
+  final shaAsset = info.sha256Asset;
+  if (shaAsset != null && shaAsset.downloadUrl.isNotEmpty) {
+    expectedHash = await _fetchExpectedSha256(
+      shaAsset.downloadUrl,
+      apkAsset.name,
+      textFetcher,
+      cancelToken: cancelToken,
+    );
+    if (expectedHash != null) {
+      final actualHash = await _computeFileSha256(partPath);
+      if (actualHash != expectedHash) {
+        await _deleteQuietly(partPath);
+        throw StateError('SHA-256 verification failed');
+      }
+    }
+  }
+  if (expectedHash == null &&
+      apkAsset.size > 0 &&
+      actualSize != apkAsset.size) {
+    await _deleteQuietly(partPath);
+    throw StateError('Downloaded APK size mismatch');
+  }
+
+  final targetFile = File(targetPath);
+  if (targetFile.existsSync()) {
+    await targetFile.delete();
+  }
+  await partFile.rename(targetPath);
+  return targetPath;
+}
+
+Future<String?> _fetchExpectedSha256(
+  String url,
+  String fileName,
+  UpdateTextFetchFn fetchText, {
+  CancelToken? cancelToken,
+}) async {
+  final urls = <String>[
+    url,
+    if (updateMirrorPrefix.isNotEmpty) '$updateMirrorPrefix$url',
+  ];
+  for (final candidate in urls) {
+    try {
+      final body = await fetchText(candidate, cancelToken: cancelToken);
+      if (body != null && body.isNotEmpty) {
+        final hash = parseSha256ForFile(body, fileName);
+        if (hash != null) return hash;
+      }
+    } catch (error) {
+      if (error is DioException && error.type == DioExceptionType.cancel) {
+        rethrow;
+      }
+    }
+  }
+  return null;
+}
+
+Future<String> _computeFileSha256(String filePath) async {
+  final digest = await sha256.bind(File(filePath).openRead()).first;
+  return digest.toString().toLowerCase();
+}
+
+Future<void> _deleteQuietly(String path) async {
+  try {
+    final file = File(path);
+    if (file.existsSync()) {
+      await file.delete();
+    }
+  } catch (_) {}
+}

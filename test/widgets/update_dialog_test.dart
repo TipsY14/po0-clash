@@ -1,7 +1,9 @@
+import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/providers/action.dart';
 import 'package:fl_clash/providers/app.dart';
 import 'package:fl_clash/providers/config.dart';
 import 'package:fl_clash/state.dart';
+import 'package:fl_clash/widgets/update_dialog.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -155,5 +157,67 @@ void main() {
     await tapCancel(tester);
     await shown;
     expect(container.read(appSettingProvider).autoCheckUpdate, isTrue);
+  });
+
+  group('AppUpdateDialog', () {
+    const asset = ReleaseAsset(
+      name: 'po0-clash-6.4.5-android-arm64-v8a.apk',
+      downloadUrl: 'https://example.com/arm64.apk',
+      size: 20 * 1024 * 1024,
+    );
+    const info = AppUpdateInfo(
+      version: '6.4.5',
+      tagName: 'v6.4.5',
+      body: 'OTA release',
+      htmlUrl: 'https://example.com/release',
+      apkAsset: asset,
+      sha256Asset: null,
+    );
+
+    testWidgets('renders asset info and dismisses cleanly for user check', (
+      tester,
+    ) async {
+      await pumpApp(tester);
+      final future = dialogs.showCommonDialog<bool>(
+        child: const AppUpdateDialog(
+          info: info,
+          apkAsset: asset,
+          changelog: TextSpan(text: 'v6.4.5 notes'),
+          isUser: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('v6.4.5 notes'), findsOneWidget);
+      expect(
+        find.text('po0-clash-6.4.5-android-arm64-v8a.apk (20.0 MB)'),
+        findsOneWidget,
+      );
+      expect(find.text('Cancel'), findsOneWidget);
+
+      await tapCancel(tester);
+      expect(await future, isFalse);
+    });
+
+    testWidgets('shows do-not-remind for automatic check and pops false', (
+      tester,
+    ) async {
+      await pumpApp(tester);
+      final future = dialogs.showCommonDialog<bool>(
+        child: const AppUpdateDialog(
+          info: info,
+          apkAsset: asset,
+          changelog: TextSpan(text: 'Auto update notes'),
+          isUser: false,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Auto update notes'), findsOneWidget);
+      expect(find.text('Cancel'), findsNothing);
+
+      await tapCancel(tester);
+      expect(await future, isFalse);
+    });
   });
 }

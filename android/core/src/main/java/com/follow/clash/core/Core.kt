@@ -1,8 +1,9 @@
 package com.follow.clash.core
 
+import android.net.InetAddresses
+import android.os.Build
 import java.net.InetAddress
 import java.net.InetSocketAddress
-import java.net.URI
 
 object Core {
     private external fun startTun(
@@ -20,10 +21,24 @@ object Core {
     )
 
     private fun parseInetSocketAddress(address: String): InetSocketAddress {
-        val uri = URI("tcp://$address")
-        val host = requireNotNull(uri.host) { "Missing host in address: $address" }
-        require(uri.port >= 0) { "Missing port in address: $address" }
-        return InetSocketAddress(InetAddress.getByName(host), uri.port)
+        val colonIndex = address.lastIndexOf(':')
+        require(colonIndex > 0 && colonIndex < address.length - 1) {
+            "Invalid address: $address"
+        }
+        val port = address.substring(colonIndex + 1).toIntOrNull()?.takeIf { it in 0..65535 }
+            ?: throw IllegalArgumentException("Invalid port in address: $address")
+        val rawHost = address.substring(0, colonIndex)
+        val host = if (rawHost.startsWith('[') && rawHost.endsWith(']') && rawHost.length > 2) {
+            rawHost.substring(1, rawHost.length - 1)
+        } else {
+            rawHost
+        }
+        val inetAddress = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            InetAddresses.parseNumericAddress(host)
+        } else {
+            InetAddress.getByName(host)
+        }
+        return InetSocketAddress(inetAddress, port)
     }
 
     fun startTun(
@@ -62,6 +77,12 @@ object Core {
 
     external fun suspended(
         suspended: Boolean,
+    )
+
+    external fun onNetworkChanged()
+
+    external fun setUiVisible(
+        visible: Boolean,
     )
 
     private external fun invokeMethod(
@@ -128,6 +149,8 @@ object Core {
     external fun getTraffic(onlyStatisticsProxy: Boolean): String
 
     external fun getTotalTraffic(onlyStatisticsProxy: Boolean): String
+
+    external fun getTrafficSummary(onlyStatisticsProxy: Boolean): String
 
     init {
         System.loadLibrary("core")

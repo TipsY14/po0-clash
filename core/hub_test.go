@@ -105,9 +105,17 @@ func TestHandleSuspendRefreshesHealthChecksOnResume(t *testing.T) {
 
 	previous := refreshHealthChecks
 	previousRunning := isRunning.Load()
+	previousMinSuspend := minSuspendDuration
+	previousCooldown := minHealthRefreshCooldown
+	minSuspendDuration = 0
+	minHealthRefreshCooldown = 0
 	refreshHealthChecks = func() { refreshes.Add(1) }
 	t.Cleanup(func() {
 		refreshHealthChecks = previous
+		minSuspendDuration = previousMinSuspend
+		minHealthRefreshCooldown = previousCooldown
+		suspendedAt.Store(0)
+		lastHealthRefreshAt.Store(0)
 		isRunning.Store(previousRunning)
 		isSuspended.Store(false)
 		tunnel.OnRunning()
@@ -876,5 +884,100 @@ func TestHandleGetProxiesSeesAProviderUpdate(t *testing.T) {
 	}
 	if _, exist := data.Proxies["node-a"]; exist {
 		t.Error("a proxy the refresh removed is still reported")
+	}
+}
+
+func TestHandleSuspendSkipsBriefSuspendAndRespectsCooldown(t *testing.T) {
+	var refreshes atomic.Int32
+	previous := refreshHealthChecks
+	previousRunning := isRunning.Load()
+	previousMinSuspend := minSuspendDuration
+	previousCooldown := minHealthRefreshCooldown
+	refreshHealthChecks = func() { refreshes.Add(1) }
+	t.Cleanup(func() {
+		refreshHealthChecks = previous
+		minSuspendDuration = previousMinSuspend
+		minHealthRefreshCooldown = previousCooldown
+		suspendedAt.Store(0)
+		lastHealthRefreshAt.Store(0)
+		isRunning.Store(previousRunning)
+		isSuspended.Store(false)
+		tunnel.OnRunning()
+	})
+
+	isRunning.Store(true)
+	isSuspended.Store(false)
+	minSuspendDuration = time.Hour
+	minHealthRefreshCooldown = time.Hour
+	handleSuspend(true)
+	handleSuspend(false)
+	if got := refreshes.Load(); got != 0 {
+		t.Fatalf("refreshes = %d, want 0 after brief suspend", got)
+	}
+
+	minSuspendDuration = 0
+	suspendedAt.Store(time.Now().Add(-time.Minute).UnixNano())
+	lastHealthRefreshAt.Store(0)
+	handleSuspend(true)
+	handleSuspend(false)
+	if got := refreshes.Load(); got != 1 {
+		t.Fatalf("refreshes = %d, want 1 after long suspend", got)
+	}
+
+	handleSuspend(true)
+	handleSuspend(false)
+	if got := refreshes.Load(); got != 1 {
+		t.Fatalf("refreshes = %d, want cooldown to skip immediate second refresh", got)
+	}
+}
+
+func TestParseDnsServersDropsEmptyEntries(t *testing.T) {
+	if got := parseDnsServers(""); len(got) != 0 {
+		t.Fatalf("parseDnsServers(\"\") = %v, want empty", got)
+	}
+	if got := parseDnsServers(" ,  , "); len(got) != 0 {
+		t.Fatalf("parseDnsServers(blanks) = %v, want empty", got)
+	}
+	want := []string{"1.1.1.1:53", "[2001:4860:4860::8888]:53"}
+	got := parseDnsServers(" 1.1.1.1:53 , , [2001:4860:4860::8888]:53 ")
+	if !slices.Equal(got, want) {
+		t.Fatalf("parseDnsServers = %v, want %v", got, want)
+	}
+}
+
+func TestHandleSetUiVisibleSuppressesBulkEvents(t *testing.T) {
+	t.Cleanup(func() { uiVisible.Store(true) })
+
+	handleSetUiVisible(false)
+	if !acceptsEvents() {
+		t.Fatal("acceptsEvents() must remain true for state messages")
+	}
+	if acceptsBulkEvents() {
+		t.Fatal("acceptsBulkEvents() should be false when UI is hidden")
+	}
+
+	handleSetUiVisible(true)
+	if !acceptsBulkEvents() {
+		t.Fatal("acceptsBulkEvents() should be true when UI is visible")
+	}
+}
+
+func TestHandleNetworkChangedSafeWhenStoppedAndRunning(t *testing.T) {
+	previousRunning := isRunning.Load()
+	t.Cleanup(func() { isRunning.Store(previousRunning) })
+
+	isRunning.Store(false)
+	handleNetworkChanged()
+
+	isRunning.Store(true)
+	handleNetworkChanged()
+}
+
+func TestFormatTrafficValues(t *testing.T) {
+	if got := formatTrafficValues(0, 0, 0, 0); got != "0,0,0,0" {
+		t.Fatalf("formatTrafficValues = %q, want 0,0,0,0", got)
+	}
+	if got := formatTrafficValues(123, 456, 7890, 123456); got != "123,456,7890,123456" {
+		t.Fatalf("formatTrafficValues = %q, want 123,456,7890,123456", got)
 	}
 }

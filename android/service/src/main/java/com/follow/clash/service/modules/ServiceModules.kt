@@ -1,6 +1,7 @@
 package com.follow.clash.service.modules
 
 import android.app.Service
+import android.net.Network
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -56,4 +57,8 @@ internal class ServiceModules(private val service: Service) {
             runCatching { module.stop() }
         }
     }
+
+    @Synchronized
+    fun currentActiveNetwork(): Network? =
+        modules.filterIsInstance<NetworkObserveModule>().firstOrNull()?.currentActiveNetwork()
 }

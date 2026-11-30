@@ -176,6 +176,43 @@ class App {
     return methodChannel.invokeMethod<bool>('openAppSettings');
   }
 
+  Future<List<String>> getSupportedAbis() async {
+    if (!Platform.isAndroid) return const [];
+    final abis = await methodChannel.invokeListMethod<String>(
+      'getSupportedAbis',
+    );
+    return abis ?? const [];
+  }
+
+  Future<String?> getUpdateCacheDir() async {
+    if (!Platform.isAndroid) return null;
+    return methodChannel.invokeMethod<String>('getUpdateCacheDir');
+  }
+
+  Future<bool> canRequestPackageInstalls() async {
+    if (!Platform.isAndroid) return false;
+    return await methodChannel.invokeMethod<bool>(
+          'canRequestPackageInstalls',
+        ) ??
+        false;
+  }
+
+  Future<bool> openInstallPermissionSettings() async {
+    if (!Platform.isAndroid) return false;
+    return await methodChannel.invokeMethod<bool>(
+          'openInstallPermissionSettings',
+        ) ??
+        false;
+  }
+
+  Future<bool> installApk(String path) async {
+    if (!Platform.isAndroid) return false;
+    return await methodChannel.invokeMethod<bool>('installApk', {
+          'path': path,
+        }) ??
+        false;
+  }
+
   Future<bool> didCrashOnPreviousExecution() async {
     try {
       final value = await methodChannel

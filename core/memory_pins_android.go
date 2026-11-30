@@ -12,7 +12,10 @@ import "C"
 import "unsafe"
 
 func pinReclaimLibraries() (map[string]bool, func()) {
-	libraries := map[string]bool{"libclash.so": true}
+	libraries := map[string]bool{}
+	if !isRunning.Load() {
+		libraries["libclash.so"] = true
+	}
 	var handles []unsafe.Pointer
 	for _, name := range []string{"libapp.so", "libflutter.so"} {
 		value := C.CString(name)

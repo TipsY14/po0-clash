@@ -18,23 +18,28 @@ internal class SuspendModule(
 ) : ServiceModule {
     private var active = false
     private var observeJob: Job? = null
+    private var lastSuspended: Boolean? = null
 
     private fun isScreenOn() =
         service.getSystemService<PowerManager>()?.isInteractive ?: true
 
     private val isDeviceIdle: Boolean
-        get() = service.getSystemService<PowerManager>()?.isDeviceIdleMode ?: true
+        get() = service.getSystemService<PowerManager>()?.isDeviceIdleMode ?: false
 
     @Synchronized
     private fun updateSuspension(screenOn: Boolean) {
         if (!active) return
-        Core.suspended(!screenOn && isDeviceIdle)
+        val nextSuspended = !screenOn && isDeviceIdle
+        if (lastSuspended == nextSuspended) return
+        lastSuspended = nextSuspended
+        Core.suspended(nextSuspended)
     }
 
     @Synchronized
     override fun start() {
         if (active) return
         active = true
+        lastSuspended = null
         observeJob = scope.launch {
             val screenFlow = service.receiveBroadcastFlow {
                 addAction(Intent.ACTION_SCREEN_ON)
@@ -53,6 +58,7 @@ internal class SuspendModule(
     @Synchronized
     override fun stop() {
         active = false
+        lastSuspended = null
         observeJob?.cancel()
         observeJob = null
         Core.suspended(false)

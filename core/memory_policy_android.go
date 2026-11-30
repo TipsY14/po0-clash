@@ -1,3 +1,5 @@
+//go:build android
+
 package main
 
 import (
@@ -7,9 +9,9 @@ import (
 
 func init() {
 	if os.Getenv("GOMEMLIMIT") == "" {
-		debug.SetMemoryLimit(32 << 20)
+		debug.SetMemoryLimit(96 << 20)
 	}
 	if os.Getenv("GOGC") == "" {
-		debug.SetGCPercent(50)
+		debug.SetGCPercent(100)
 	}
 }

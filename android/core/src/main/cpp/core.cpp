@@ -76,9 +76,29 @@ Java_com_follow_clash_core_Core_getTotalTraffic(JNIEnv *env, jobject thiz,
 }
 
 extern "C"
+JNIEXPORT jstring JNICALL
+Java_com_follow_clash_core_Core_getTrafficSummary(JNIEnv *env, jobject thiz,
+                                                  const jboolean only_statistics_proxy) {
+    scoped_string summary = getTrafficSummary(only_statistics_proxy);
+    return new_string(summary);
+}
+
+extern "C"
 JNIEXPORT void JNICALL
 Java_com_follow_clash_core_Core_suspended(JNIEnv *env, jobject thiz, jboolean suspended) {
     suspend(suspended);
+}
+
+extern "C"
+JNIEXPORT void JNICALL
+Java_com_follow_clash_core_Core_onNetworkChanged(JNIEnv *env, jobject thiz) {
+    onNetworkChanged();
+}
+
+extern "C"
+JNIEXPORT void JNICALL
+Java_com_follow_clash_core_Core_setUiVisible(JNIEnv *env, jobject thiz, jboolean visible) {
+    setUiVisible(visible);
 }
 
 extern "C"

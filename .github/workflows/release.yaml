@@ -1,7 +1,5 @@
 name: release
 
-# Runs only for a release tag or by hand; never on branch pushes or pull
-# requests (docs/development/release.md).
 on:
   push:
     tags:
@@ -26,29 +24,13 @@ env:
   NDK_VERSION: r28c
 
 jobs:
-  build:
-    name: ${{ matrix.platform }}${{ matrix.arch && format('-{0}', matrix.arch) }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: android
-            os: ubuntu-latest
-          - platform: windows
-            os: windows-2022
-            arch: amd64
-          - platform: macos
-            os: macos-latest
-            arch: arm64
-          - platform: macos
-            os: macos-15-intel
-            arch: amd64
+  build-android:
+    name: android
+    runs-on: ubuntu-latest
 
     steps:
-      - name: Enable git long paths (Windows)
-        if: startsWith(matrix.os, 'windows')
-        run: git config --global core.longpaths true
+      - name: Use HTTPS for GitHub submodules
+        run: git config --global url."https://github.com/".insteadOf "git@github.com:"
 
       - name: Checkout
         uses: actions/checkout@v4
@@ -66,26 +48,16 @@ jobs:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: core/go.sum
 
-      - name: Setup Rust cache
-        uses: Swatinem/rust-cache@v2
-        with:
-          key: ${{ matrix.platform }}-${{ matrix.arch || 'all' }}
-          workspaces: services/helper
-          cache-directories: .dart_tool/hooks_runner
-
       - name: Setup Java
-        if: matrix.platform == 'android'
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
       - name: Setup Gradle
-        if: matrix.platform == 'android'
         uses: gradle/actions/setup-gradle@v6
 
       - name: Setup NDK
-        if: matrix.platform == 'android'
         uses: nttld/setup-ndk@v1
         id: ndk
         with:
@@ -100,12 +72,6 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
 
-      - name: Setup Xcode
-        if: matrix.platform == 'macos'
-        run: |
-          sudo xcode-select -s /Applications/Xcode_26.3.app || sudo xcode-select -s /Applications/Xcode_26.2.app
-          xcodebuild -version
-
       - name: Get Flutter dependencies
         run: |
           flutter --version
@@ -113,43 +79,31 @@ jobs:
 
       # The Android release keystore and android/signing.properties are
       # committed on purpose (docs/adr/0006-standalone-app-identity.md).
-      - name: Package
-        if: matrix.platform != 'windows'
+      - name: Package Android APKs
         env:
           ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
-        run: dart setup.dart ${{ matrix.platform }} --env stable -v
+        run: dart setup.dart android --env stable -v
 
-      - name: Prepare Windows signing key
-        if: matrix.platform == 'windows'
-        shell: pwsh
-        env:
-          PFX_BASE64: ${{ secrets.WINDOWS_SIGNING_PFX_BASE64 }}
+      - name: Generate Android SHA-256 checksums
+        shell: bash
         run: |
-          if (-not $env:PFX_BASE64) { throw 'Configure WINDOWS_SIGNING_PFX_BASE64 and WINDOWS_SIGNING_PASSWORD; see docs/development/windows-signing.md.' }
-          $pfx = Join-Path $env:RUNNER_TEMP 'po0-clash-signing.pfx'
-          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:PFX_BASE64))
-          "PO0_WINDOWS_PFX_PATH=$pfx" >> $env:GITHUB_ENV
-
-      - name: Package Windows
-        if: matrix.platform == 'windows'
-        env:
-          PO0_WINDOWS_PFX_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PASSWORD }}
-        run: dart setup.dart windows --env stable -v
-
-      - name: Remove Windows signing key
-        if: always() && matrix.platform == 'windows'
-        shell: pwsh
-        run: Remove-Item (Join-Path $env:RUNNER_TEMP 'po0-clash-signing.pfx') -Force -ErrorAction SilentlyContinue
+          version="$(sed -n 's/^version: *\([^+[:space:]]*\).*/\1/p' pubspec.yaml)"
+          checksum_file="po0-clash-${version}-android-sha256.txt"
+          (
+            cd dist
+            sha256sum *.apk > "$checksum_file"
+            cat "$checksum_file"
+          )
 
       - name: Upload
         uses: actions/upload-artifact@v4
         with:
-          name: artifact-${{ matrix.platform }}${{ matrix.arch && format('-{0}', matrix.arch) }}
+          name: artifact-android
           path: ./dist
           overwrite: true
 
   release:
-    needs: [ build ]
+    needs: [ build-android ]
     if: startsWith(github.ref, 'refs/tags/') || inputs.tag != ''
     runs-on: ubuntu-latest
     steps:
@@ -168,8 +122,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag != '' && inputs.tag || github.ref_name }}
         run: |
-          mapfile -t files < <(find dist -type f \( -name '*.exe' -o -name '*.zip' -o -name '*.dmg' -o -name '*.apk' -o -name '*.cer' -o -name '*-sha256.txt' \))
-          files+=(scripts/install-macos.sh)
+          mapfile -t files < <(find dist -type f \( -name '*.apk' -o -name '*-sha256.txt' \) | sort)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo 'No release files found under dist/' >&2
+            exit 1
+          fi
           if ! gh release view "$TAG" > /dev/null 2>&1; then
             gh release create "$TAG" --title "po0-clash $TAG" --notes-file docs/release-notes.md
           fi

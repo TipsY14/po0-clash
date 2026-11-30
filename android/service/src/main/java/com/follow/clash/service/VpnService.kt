@@ -3,6 +3,7 @@ package com.follow.clash.service
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.ProxyInfo
 import android.os.Binder
 import android.os.Build
@@ -118,6 +119,7 @@ class VpnService : SystemVpnService(), ManagedService {
     }
 
     private fun handleStart(options: VpnOptions) {
+        stopTun()
         val fd = with(Builder()) {
             addAddressAndRoutes(options)
             addDnsServers(options)
@@ -163,9 +165,23 @@ class VpnService : SystemVpnService(), ManagedService {
                         dns = options.tunDns,
                     ),
                 ) { "Core rejected the tun file descriptor" }
+                modules.currentActiveNetwork()?.let { network ->
+                    runCatching { setUnderlyingNetworks(arrayOf(network)) }
+                }
             } catch (error: Exception) {
                 stopTunLocked()
                 throw error
+            }
+        }
+    }
+
+    internal fun updateUnderlyingNetworks(networks: Array<Network>?) {
+        synchronized(tunLock) {
+            if (!tunRunning) return
+            runCatching {
+                setUnderlyingNetworks(networks)
+            }.onFailure { error ->
+                GlobalState.log("Unable to update underlying networks: $error")
             }
         }
     }

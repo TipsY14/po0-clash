@@ -240,6 +240,10 @@ var (
 )
 
 func handleUpdateDns(value string) {
+	servers := parseDnsServers(value)
+	if len(servers) == 0 {
+		return
+	}
 	seq := dnsUpdateSeq.Add(1)
 	safeGoDetached("updateDns", func() {
 		dnsUpdateMu.Lock()
@@ -247,8 +251,8 @@ func handleUpdateDns(value string) {
 		if seq != dnsUpdateSeq.Load() {
 			return
 		}
-		log.Infoln("[DNS] updateDns %s", value)
-		dns.UpdateSystemDNS(strings.Split(value, ","))
+		log.Infoln("[DNS] updateDns %s", strings.Join(servers, ","))
+		dns.UpdateSystemDNS(servers)
 		dns.FlushCacheWithDefaultResolver()
 	})
 }
@@ -347,6 +351,11 @@ func getTotalTraffic(onlyStatisticsProxy bool) *C.char {
 //export getTraffic
 func getTraffic(onlyStatisticsProxy bool) *C.char {
 	return C.CString(marshalResult(handleGetTraffic(onlyStatisticsProxy)))
+}
+
+//export getTrafficSummary
+func getTrafficSummary(onlyStatisticsProxy bool) *C.char {
+	return C.CString(formatTrafficSummary(onlyStatisticsProxy))
 }
 
 func marshalResult(value any) string {

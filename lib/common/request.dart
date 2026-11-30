@@ -70,41 +70,156 @@ class Request {
   }
 
   Future<Map<String, dynamic>?> checkForUpdate() async {
-    try {
-      final response = await dio.get(
-        'https://api.github.com/repos/$repository/releases/latest',
-        options: Options(responseType: ResponseType.json),
-      );
-      if (response.statusCode != 200) return null;
-      final data = response.data as Map<String, dynamic>;
-      final remoteVersion = data['tag_name'];
-      final hasUpdate =
-          compareVersions(remoteVersion, globalState.packageInfo.version) > 0;
-      if (!hasUpdate) return null;
-      return data;
-    } catch (e) {
-      commonPrint.log('checkForUpdate failed', logLevel: LogLevel.warning);
-      return null;
+    final url =
+        'https://api.github.com/repos/$updateRepository/releases/latest';
+    final clients = _read != null ? [_clashDio, dio] : [dio];
+    for (final client in clients) {
+      try {
+        final response = await client
+            .get(
+              url,
+              options: Options(
+                responseType: ResponseType.json,
+                headers: const {
+                  'Accept': 'application/vnd.github+json',
+                  'User-Agent': browserUa,
+                },
+              ),
+            )
+            .timeout(const Duration(seconds: 12));
+        if (response.statusCode != 200 || response.data is! Map) {
+          continue;
+        }
+        final data = Map<String, dynamic>.from(response.data as Map);
+        final remoteVersion = data['tag_name'] as String?;
+        if (remoteVersion == null || remoteVersion.isEmpty) {
+          continue;
+        }
+        final hasUpdate =
+            compareVersions(remoteVersion, globalState.packageInfo.version) > 0;
+        if (!hasUpdate) return null;
+        return data;
+      } catch (e) {
+        commonPrint.log('checkForUpdate failed', logLevel: LogLevel.warning);
+      }
     }
+    return null;
   }
 
-  final Map<String, IpInfo Function(Map<String, dynamic>)> _ipInfoSources = {
-    'https://ipwho.is': IpInfo.fromIpWhoIsJson,
-    'https://api.myip.com': IpInfo.fromMyIpJson,
-    'https://ipapi.co/json': IpInfo.fromIpApiCoJson,
-    'https://ident.me/json': IpInfo.fromIdentMeJson,
-    'http://ip-api.com/json': IpInfo.fromIpAPIJson,
+  Future<Response<String>> getTextWithFallback(
+    String url, {
+    CancelToken? cancelToken,
+  }) async {
+    final clients = _read != null ? [_clashDio, dio] : [dio];
+    Object? lastError;
+    for (final client in clients) {
+      try {
+        return await client
+            .get<String>(
+              url,
+              cancelToken: cancelToken,
+              options: Options(
+                responseType: ResponseType.plain,
+                sendTimeout: const Duration(seconds: 15),
+                receiveTimeout: const Duration(seconds: 15),
+              ),
+            )
+            .timeout(const Duration(seconds: 20));
+      } catch (e) {
+        if (e is DioException && e.type == DioExceptionType.cancel) {
+          rethrow;
+        }
+        lastError = e;
+      }
+    }
+    throw lastError ?? StateError('Text request failed');
+  }
+
+  Future<Response<dynamic>> downloadFileWithFallback(
+    String url,
+    String savePath, {
+    ProgressCallback? onReceiveProgress,
+    CancelToken? cancelToken,
+  }) async {
+    final clients = _read != null ? [_clashDio, dio] : [dio];
+    Object? lastError;
+    for (final client in clients) {
+      try {
+        return await client.download(
+          url,
+          savePath,
+          onReceiveProgress: onReceiveProgress,
+          cancelToken: cancelToken,
+          options: Options(
+            sendTimeout: const Duration(seconds: 15),
+            receiveTimeout: const Duration(seconds: 30),
+          ),
+        );
+      } catch (e) {
+        if (e is DioException && e.type == DioExceptionType.cancel) {
+          rethrow;
+        }
+        try {
+          final partial = File(savePath);
+          if (partial.existsSync()) {
+            await partial.delete();
+          }
+        } catch (_) {}
+        lastError = e;
+      }
+    }
+    throw lastError ?? StateError('Download failed');
+  }
+
+  final Map<String, IpInfo Function(Map<String, dynamic>)> _primaryIpSources = {
     'https://api.ip.sb/geoip': IpInfo.fromIpSbJson,
-    'https://ipinfo.io/json': IpInfo.fromIpInfoIoJson,
+    'https://ipwho.is': IpInfo.fromIpWhoIsJson,
   };
 
+  final Map<String, IpInfo Function(Map<String, dynamic>)> _fallbackIpSources =
+      {
+        'https://api.myip.com': IpInfo.fromMyIpJson,
+        'https://ipapi.co/json': IpInfo.fromIpApiCoJson,
+        'https://ident.me/json': IpInfo.fromIdentMeJson,
+        'http://ip-api.com/json': IpInfo.fromIpAPIJson,
+        'https://ipinfo.io/json': IpInfo.fromIpInfoIoJson,
+      };
+
   Future<Result<IpInfo?>> checkIp({CancelToken? cancelToken}) async {
-    var failureCount = 0;
     final token = cancelToken ?? CancelToken();
-    final futures = _ipInfoSources.entries.map((source) async {
+    final primary = await _raceIpSources(
+      _primaryIpSources,
+      token,
+      const Duration(seconds: 5),
+    );
+    if (token.isCancelled || primary.data != null || primary.isError) {
+      return primary;
+    }
+    return _raceIpSources(
+      _fallbackIpSources,
+      token,
+      const Duration(seconds: 10),
+    );
+  }
+
+  Future<Result<IpInfo?>> _raceIpSources(
+    Map<String, IpInfo Function(Map<String, dynamic>)> sources,
+    CancelToken parentToken,
+    Duration timeout,
+  ) async {
+    var failureCount = 0;
+    final stageToken = CancelToken();
+    unawaited(
+      parentToken.whenCancel.then((_) {
+        if (!stageToken.isCancelled) {
+          stageToken.cancel();
+        }
+      }),
+    );
+    final futures = sources.entries.map((source) async {
       final Completer<Result<IpInfo?>> completer = Completer();
       void handleFailRes() {
-        if (!completer.isCompleted && failureCount == _ipInfoSources.length) {
+        if (!completer.isCompleted && failureCount == sources.length) {
           completer.complete(Result.success(null));
         }
       }
@@ -112,10 +227,10 @@ class Request {
       final future = dio
           .get<Map<String, dynamic>>(
             source.key,
-            cancelToken: token,
+            cancelToken: stageToken,
             options: Options(responseType: ResponseType.json),
           )
-          .timeout(const Duration(seconds: 10));
+          .timeout(timeout);
       unawaited(
         future
             .then((res) {
@@ -140,7 +255,9 @@ class Request {
       return completer.future;
     });
     final res = await Future.any(futures);
-    token.cancel();
+    if (!stageToken.isCancelled) {
+      stageToken.cancel();
+    }
     return res;
   }
 }

@@ -36,9 +36,9 @@ class AboutView extends ConsumerWidget {
         ),
         ListItem(
           title: Text(appLocalizations.project),
-          subtitle: const Text(repository),
+          subtitle: const Text(updateRepository),
           onTap: () {
-            dialogs.openUrl('https://github.com/$repository');
+            dialogs.openUrl('https://github.com/$updateRepository');
           },
           trailing: const Icon(Icons.launch),
         ),

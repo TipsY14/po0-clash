@@ -73,8 +73,16 @@ class CommonAction extends _$CommonAction {
     }
   }
 
+  static const _autoCheckInterval = Duration(hours: 24);
+
   Future<bool> autoCheckUpdate() async {
     if (!ref.read(appSettingProvider).autoCheckUpdate) return false;
+    final lastCheck = await preferences.getLastUpdateCheckAt();
+    if (lastCheck != null &&
+        DateTime.now().difference(lastCheck) < _autoCheckInterval) {
+      return false;
+    }
+    await preferences.saveLastUpdateCheckAt(DateTime.now());
     final res = await request.checkForUpdate();
     await checkUpdateResultHandle(data: res);
     return res != null;
@@ -124,22 +132,43 @@ class CommonAction extends _$CommonAction {
   }) async {
     if (data != null) {
       final context = globalState.navigatorKey.currentContext!;
+      final changelog = _releaseSpan(
+        context,
+        data['tag_name'] as String,
+        data['body'] as String?,
+      );
+      if (system.isAndroid) {
+        final abis = await app?.getSupportedAbis() ?? const <String>[];
+        final info = AppUpdateInfo.fromReleaseJson(data, supportedAbis: abis);
+        final apkAsset = info.apkAsset;
+        if (apkAsset != null) {
+          final res = await dialogs.showCommonDialog<bool>(
+            child: AppUpdateDialog(
+              info: info,
+              apkAsset: apkAsset,
+              changelog: changelog,
+              isUser: isUser,
+            ),
+          );
+          if (!isUser && res == false) {
+            ref
+                .read(appSettingProvider.notifier)
+                .update((state) => state.copyWith(autoCheckUpdate: false));
+          }
+          return;
+        }
+      }
       final res = await dialogs.showMessage(
         title: currentAppLocalizations.discoverNewVersion,
-        message: _releaseSpan(
-          context,
-          data['tag_name'] as String,
-          data['body'] as String?,
-        ),
+        message: changelog,
         confirmText: currentAppLocalizations.goDownload,
         cancelText: isUser ? null : currentAppLocalizations.noLongerRemind,
       );
       if (res == true) {
-        unawaited(
-          launchUrl(
-            Uri.parse('https://github.com/$repository/releases/latest'),
-          ),
-        );
+        final htmlUrl =
+            data['html_url'] as String? ??
+            'https://github.com/$updateRepository/releases/latest';
+        unawaited(launchUrl(Uri.parse(htmlUrl)));
       } else if (!isUser && res == false) {
         ref
             .read(appSettingProvider.notifier)

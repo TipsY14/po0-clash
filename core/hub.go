@@ -11,6 +11,7 @@ import (
 	"runtime/debug"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -160,6 +161,54 @@ func handleGetTotalTraffic(onlyStatisticsProxy bool) Traffic {
 		Up:   up,
 		Down: down,
 	}
+}
+
+func formatTrafficSummary(onlyStatisticsProxy bool) string {
+	up, down := statistic.DefaultManager.NowTraffic(onlyStatisticsProxy)
+	totalUp, totalDown := statistic.DefaultManager.TotalTraffic(onlyStatisticsProxy)
+	return formatTrafficValues(up, down, totalUp, totalDown)
+}
+
+func formatTrafficValues(up, down, totalUp, totalDown int64) string {
+	buf := make([]byte, 0, 64)
+	buf = strconv.AppendInt(buf, up, 10)
+	buf = append(buf, ',')
+	buf = strconv.AppendInt(buf, down, 10)
+	buf = append(buf, ',')
+	buf = strconv.AppendInt(buf, totalUp, 10)
+	buf = append(buf, ',')
+	buf = strconv.AppendInt(buf, totalDown, 10)
+	return string(buf)
+}
+
+func parseDnsServers(value string) []string {
+	parts := strings.Split(value, ",")
+	servers := make([]string, 0, len(parts))
+	for _, part := range parts {
+		trimmed := strings.TrimSpace(part)
+		if trimmed != "" {
+			servers = append(servers, trimmed)
+		}
+	}
+	return servers
+}
+
+func handleNetworkChanged() {
+	if !isRunning.Load() {
+		return
+	}
+	log.Infoln("[APP] network changed, resetting stale connections and DNS cache")
+	resolver.ClearCache()
+	resolver.ResetConnection()
+	handleCloseConnections()
+}
+
+func handleSetUiVisible(visible bool) {
+	uiVisible.Store(visible)
+}
+
+func acceptsBulkEvents() bool {
+	return acceptsEvents() && uiVisible.Load()
 }
 
 func handleResetTraffic() {
@@ -471,11 +520,20 @@ func defaultRefreshHealthChecks() {
 	})
 }
 
-var refreshHealthChecks = defaultRefreshHealthChecks
+var (
+	refreshHealthChecks      = defaultRefreshHealthChecks
+	suspendedAt              atomic.Int64
+	lastHealthRefreshAt      atomic.Int64
+	minSuspendDuration       = 60 * time.Second
+	minHealthRefreshCooldown = 120 * time.Second
+)
 
 func handleSuspend(suspended bool) bool {
 	wasSuspended := isSuspended.Swap(suspended)
 	if suspended {
+		if !wasSuspended {
+			suspendedAt.Store(time.Now().UnixNano())
+		}
 		tunnel.OnSuspend()
 		return true
 	}
@@ -483,13 +541,19 @@ func handleSuspend(suspended bool) bool {
 	tunnel.OnRunning()
 	// Provider health checks keep ticking through Doze, where the app has no
 	// network at all, so coming back means every proxy is marked dead and every
-	// delay reads Timeout. A lazy provider then skips its next tick because
-	// nothing touched it in the meantime, and the whole list stays wrong until
-	// the user tests by hand. Re-check now instead - but not while the
-	// listeners are stopped, since the service also resumes the core on its way
-	// down.
+	// delay reads Timeout. First reset stale pre-Doze connections, then re-probe
+	// providers when returning from a meaningful suspend outside the cooldown window.
 	if wasSuspended && isRunning.Load() {
-		refreshHealthChecks()
+		resolver.ResetConnection()
+		handleCloseConnections()
+		now := time.Now().UnixNano()
+		suspStart := suspendedAt.Load()
+		lastRefresh := lastHealthRefreshAt.Load()
+		if (minSuspendDuration <= 0 || (suspStart > 0 && now-suspStart >= int64(minSuspendDuration))) &&
+			(minHealthRefreshCooldown <= 0 || lastRefresh == 0 || now-lastRefresh >= int64(minHealthRefreshCooldown)) {
+			lastHealthRefreshAt.Store(now)
+			refreshHealthChecks()
+		}
 	}
 	return true
 }
@@ -536,7 +600,7 @@ func handleStartLog() {
 				if !ok {
 					return
 				}
-				if logData.LogLevel < log.Level() {
+				if logData.LogLevel < log.Level() || !acceptsBulkEvents() {
 					continue
 				}
 				sendMessage(Message{
@@ -622,6 +686,7 @@ func handleSetupConfig(params *SetupParams) string {
 }
 
 func init() {
+	uiVisible.Store(true)
 	adapter.UrlTestHook = func(url string, name string, delay uint16) {
 		if !acceptsEvents() || !shouldPublishDelay(delay) {
 			return
@@ -636,7 +701,7 @@ func init() {
 		})
 	}
 	statistic.DefaultRequestNotify = func(c statistic.Tracker) {
-		if acceptsEvents() {
+		if acceptsBulkEvents() {
 			sendMessage(requestMessage(c))
 		}
 	}

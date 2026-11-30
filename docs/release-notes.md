@@ -1,28 +1,17 @@
-po0-clash v6.4.4：修复 Android 底部导航栏被状态栏安全区撑高、图标与文字位置偏移的问题。
+po0-clash v6.4.5：极致优化 Android 后台功耗、修复休眠/切网后全节点超时假死问题，并支持 Android 应用内直连/代理 OTA 自动更新。
 
 ## 本次更新
 
-- 修复 Android 底部导航栏重复应用顶部系统安全区，导致胶囊高度和图标、文字位置偏移的问题
-- 保留系统手势区和三键导航区的底部安全距离，五个导航入口的显示和点击区域保持对齐
+- 修复假死与全节点超时：启动清理残留 TUN，绑定底层物理网络，网络切换去抖重置连接与 DNS 缓存，修复 Doze 状态误判及空 DNS 覆盖
+- 降低后台与待机功耗：后台自动抑制高频率请求/日志事件回传，优化 Android Go GC 内存策略与核心休眠冷却，通知栏改为单次 CGO 汇总查询与自适应轮询，优化按连接进程匹配与保活参数
+- 降低白名单与 IP 检测耗电：Android 稳态自适应拉长 po0/ggy 轮询周期，两阶段竞速检测出口 IP
+- 内置 Android 应用内 OTA 更新：支持 24 小时自动检查与手动检查，按设备 ABI 匹配 APK，代理优先/直连兜底下载、SHA-256 校验、自动拉起安装及授权返回自动续装
 
 ## 升级说明
 
-- 从旧版 po0-clash 直接覆盖安装，已有配置、节点与加白设置保留；Android 构建号递增，签名及应用 ID 保持一致
+- 从 `po0-clash` 6.4.4 及以前版本直接覆盖安装即可，已有配置、节点与加白设置保留；Android 构建号递增，签名及应用 ID 保持一致
+- 后续新版本将直接从 `TipsY14/po0-clash` Releases 拉取并支持应用内一键下载安装
 
 ## 安装
 
-- Windows：po0-clash-6.4.4-windows-amd64-setup.exe（安装包）或 po0-clash-6.4.4-windows-amd64.zip（免安装）
-- Windows 校验：发布页提供 po0-clash-signing.cer 和 po0-clash-6.4.4-windows-amd64-sha256.txt，包内附 WINDOWS-SECURITY.txt
-- macOS：curl -fsSL https://raw.githubusercontent.com/yuuuki-creation/po0-clash/main/scripts/install-macos.sh | bash
-- Android：po0-clash-6.4.4-android-arm64-v8a.apk（主流机型），另提供 armeabi-v7a 和 x86_64 版本
-
-## 已知限制
-
-- 常驻内存尚未达到三端 100 MB 目标；NL Android 固定测试配置后台约 116 MB PSS，Windows 和 macOS 尚无本轮原生内存实测，实际占用取决于设备、订阅和流量
-- 自签名提供完整性与发布者连续性，不会自动获得 Windows 信任，也不保证通过 SmartScreen、智能应用控制或杀毒检测；安装程序不会自动导入根证书或关闭安全策略
-- Android 从最近任务划掉客户端可能停止加白调度，再次通过快捷方式启动代理或打开客户端会重新初始化；系统强行停止应用后仍需手动打开
-- 「手动节点」配置在每次增删改节点时按模板整体重写，直接编辑这份配置文件的改动不会保留；调整规则请使用「覆写」
-- 带端口的订阅地址如果粘贴进「分享链接」，会被当作一个 HTTP 代理节点导入
-- ggy 加白链接每次请求都会写入，固定每 11 秒检查；日志里持续出现 evicted 说明白名单在被反复挤占
-- 同时使用的网段超过白名单容量时，各设备会互相挤占；与其他代理客户端同时开启系统代理或 TUN 也会互相抢占
-- macOS 版本未经 Apple 公证，安装脚本会移除隔离属性；每次更新后首次开启虚拟网卡需重新输入管理员密码
+- Android：`po0-clash-6.4.5-android-arm64-v8a.apk`（主流机型），另提供 `armeabi-v7a` 和 `x86_64` 版本，以及 `po0-clash-6.4.5-android-sha256.txt` 校验文件

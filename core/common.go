@@ -20,6 +20,7 @@ import (
 	"github.com/metacubex/mihomo/adapter/provider"
 	"github.com/metacubex/mihomo/component/auth"
 	"github.com/metacubex/mihomo/component/dialer"
+	"github.com/metacubex/mihomo/component/process"
 	"github.com/metacubex/mihomo/component/resolver"
 	"github.com/metacubex/mihomo/component/updater"
 	"github.com/metacubex/mihomo/config"
@@ -58,6 +59,7 @@ var (
 	isInit      atomic.Bool
 	isRunning   atomic.Bool
 	isSuspended atomic.Bool
+	uiVisible   atomic.Bool
 	sdkVersion  atomic.Int32
 	testURL     atomic.Pointer[string]
 
@@ -279,7 +281,11 @@ func updateConfig(params *UpdateParams) error {
 		general.AllowLan = *params.AllowLan
 	}
 	if params.FindProcessMode != nil {
-		general.FindProcessMode = *params.FindProcessMode
+		mode := *params.FindProcessMode
+		if features.Android && mode == process.FindProcessAlways {
+			mode = process.FindProcessStrict
+		}
+		general.FindProcessMode = mode
 		tunnel.SetFindProcessMode(general.FindProcessMode)
 	}
 	if params.TCPConcurrent != nil {
@@ -397,6 +403,9 @@ func applyConfig(params *SetupParams) error {
 		cfg = fallback
 	}
 
+	if features.Android && cfg.General.FindProcessMode == process.FindProcessAlways {
+		cfg.General.FindProcessMode = process.FindProcessStrict
+	}
 	currentConfig = cfg
 	hub.ApplyConfig(cfg)
 	patchSelectGroup(params.SelectedMap)

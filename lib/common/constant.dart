@@ -83,7 +83,15 @@ const systemDnsRecordKey = 'system_dns_record';
 const bootRecordKey = 'boot_record';
 const defaultSystemDnsFallback = '223.5.5.5';
 const double dialogCommonWidth = 300;
-const repository = 'yuuuki-creation/po0-clash';
+const repository = 'TipsY14/po0-clash';
+const updateRepository = String.fromEnvironment(
+  'UPDATE_REPO',
+  defaultValue: repository,
+);
+const updateMirrorPrefix = String.fromEnvironment(
+  'UPDATE_MIRROR_PREFIX',
+  defaultValue: '',
+);
 const upstreamRepository = 'chen08209/FlClash';
 const maxMobileWidth = 600;
 const maxLaptopWidth = 840;

@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.ActivityManager
 import android.content.BroadcastReceiver
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -18,7 +19,9 @@ import android.provider.Settings
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.ContextCompat.getSystemService
+import androidx.core.content.FileProvider
 import androidx.core.net.toUri
+import java.io.File
 import com.follow.clash.R
 import com.follow.clash.common.Components
 import com.follow.clash.LauncherBranding
@@ -192,6 +195,31 @@ class AppPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware 
                 GlobalState.lastExitInfo()
             }
 
+            "getSupportedAbis" -> {
+                result.success(Build.SUPPORTED_ABIS.toList())
+            }
+
+            "getUpdateCacheDir" -> reply(result) {
+                File(GlobalState.application.cacheDir, "updates").apply { mkdirs() }.absolutePath
+            }
+
+            "canRequestPackageInstalls" -> {
+                result.success(canRequestPackageInstalls())
+            }
+
+            "openInstallPermissionSettings" -> {
+                result.success(openInstallPermissionSettings())
+            }
+
+            "installApk" -> {
+                val path = call.argument<String>("path")
+                if (path.isNullOrBlank()) {
+                    result.error("INVALID_ARGUMENT", "APK path must not be blank", null)
+                } else {
+                    result.success(installApk(path))
+                }
+            }
+
             else -> {
                 result.notImplemented()
             }
@@ -254,6 +282,53 @@ class AppPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware 
             activity.startActivity(intent)
             true
         } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun canRequestPackageInstalls(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true
+        return GlobalState.application.packageManager.canRequestPackageInstalls()
+    }
+
+    private fun openInstallPermissionSettings(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true
+        val targetActivity = activity ?: return false
+        return try {
+            val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
+                data = "package:${GlobalState.application.packageName}".toUri()
+            }
+            targetActivity.startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun installApk(path: String): Boolean {
+        val context = GlobalState.application
+        return try {
+            val updatesDir = File(context.cacheDir, "updates").canonicalFile
+            val apkFile = File(path).canonicalFile
+            val insideUpdatesDir =
+                apkFile.path.startsWith("${updatesDir.path}${File.separator}")
+            if (!insideUpdatesDir || !apkFile.isFile || !apkFile.name.endsWith(".apk", ignoreCase = true)) {
+                return false
+            }
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.update.fileprovider",
+                apkFile,
+            )
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                clipData = ClipData.newRawUri(null, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            (activity ?: context).startActivity(intent)
+            true
+        } catch (error: Exception) {
+            GlobalState.log("Unable to launch APK installer: $error")
             false
         }
     }

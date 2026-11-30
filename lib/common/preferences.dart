@@ -151,10 +151,27 @@ class Preferences {
     await sharedPreferencesIns?.setString(bootRecordKey, json.encode(record));
   }
 
+  Future<DateTime?> getLastUpdateCheckAt() async {
+    final sharedPreferencesIns = await sharedPreferencesCompleter.future;
+    final millis = sharedPreferencesIns?.getInt(_lastUpdateCheckAtKey);
+    if (millis == null || millis <= 0) return null;
+    return DateTime.fromMillisecondsSinceEpoch(millis);
+  }
+
+  Future<void> saveLastUpdateCheckAt(DateTime time) async {
+    final sharedPreferencesIns = await sharedPreferencesCompleter.future;
+    await sharedPreferencesIns?.setInt(
+      _lastUpdateCheckAtKey,
+      time.millisecondsSinceEpoch,
+    );
+  }
+
   Future<void> clearPreferences() async {
     final sharedPreferencesIns = await sharedPreferencesCompleter.future;
     await sharedPreferencesIns?.clear();
   }
 }
+
+const _lastUpdateCheckAtKey = 'last_update_check_at';
 
 final preferences = Preferences();

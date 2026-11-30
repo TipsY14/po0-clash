@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.WindowManager
 import com.follow.clash.common.GlobalState
+import com.follow.clash.core.Core
 import com.follow.clash.plugins.AppPlugin
 import com.follow.clash.plugins.Po0ScreenPlugin
 import com.follow.clash.plugins.ServicePlugin
@@ -34,12 +35,14 @@ class MainActivity : FlutterActivity() {
 
     override fun onStart() {
         bootstrapHandler.removeCallbacks(trimBackgroundMemory)
+        Core.setUiVisible(true)
         super.onStart()
     }
 
     override fun onStop() {
+        Core.setUiVisible(false)
         super.onStop()
-        bootstrapHandler.postDelayed(trimBackgroundMemory, 5_000)
+        bootstrapHandler.postDelayed(trimBackgroundMemory, 30_000)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -85,6 +88,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        Core.setUiVisible(false)
         bootstrapHandler.removeCallbacks(parkBootstrap)
         bootstrapHandler.removeCallbacks(trimBackgroundMemory)
         flutterEngine?.let(ServiceState::detachFlutterEngine)

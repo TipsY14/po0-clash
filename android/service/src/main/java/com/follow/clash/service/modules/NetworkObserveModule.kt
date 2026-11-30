@@ -13,6 +13,7 @@ import android.os.Handler
 import android.os.Looper
 import androidx.core.content.getSystemService
 import com.follow.clash.core.Core
+import com.follow.clash.service.VpnService
 import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
@@ -35,6 +36,13 @@ internal class NetworkObserveModule(private val service: Service) : ServiceModul
     }
     private val mainHandler = Handler(Looper.getMainLooper())
     private var currentDnsList = listOf<String>()
+    private var activeNetwork: Network? = null
+    private var hasSeenNetwork = false
+    private val networkChangeRunnable = Runnable {
+        if (active) {
+            Core.onNetworkChanged()
+        }
+    }
 
     private val request = NetworkRequest.Builder().apply {
         addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
@@ -130,15 +138,37 @@ internal class NetworkObserveModule(private val service: Service) : ServiceModul
     }
 
     @Synchronized
+    fun currentActiveNetwork(): Network? = activeNetwork
+
+    @Synchronized
     private fun updateDns() {
-        val dnsList = networkInfos.asSequence()
-            .minByOrNull(::networkPriority)
+        val bestEntry = networkInfos.asSequence().minByOrNull(::networkPriority)
+        val nextActiveNetwork = bestEntry?.key
+        if (nextActiveNetwork != activeNetwork) {
+            activeNetwork = nextActiveNetwork
+            (service as? VpnService)?.updateUnderlyingNetworks(
+                nextActiveNetwork?.let { arrayOf(it) },
+            )
+            if (nextActiveNetwork != null) {
+                if (hasSeenNetwork) {
+                    mainHandler.removeCallbacks(networkChangeRunnable)
+                    mainHandler.postDelayed(networkChangeRunnable, NETWORK_CHANGE_DEBOUNCE_MS)
+                } else {
+                    hasSeenNetwork = true
+                }
+            }
+        }
+        val dnsList = bestEntry
             ?.value
             ?.dnsList
             .orEmpty()
-            .map { address -> address.asSocketAddressText(DNS_PORT) }
+            .mapNotNull { address ->
+                address.hostAddress?.takeIf { it.isNotBlank() }?.let {
+                    address.asSocketAddressText(DNS_PORT)
+                }
+            }
             .distinct()
-        if (dnsList == currentDnsList) {
+        if (dnsList.isEmpty() || dnsList == currentDnsList) {
             return
         }
         currentDnsList = dnsList
@@ -156,13 +186,16 @@ internal class NetworkObserveModule(private val service: Service) : ServiceModul
     @Synchronized
     private fun clearNetworks() {
         active = false
+        hasSeenNetwork = false
+        activeNetwork = null
         mainHandler.removeCallbacksAndMessages(null)
         networkInfos.clear()
-        updateDns()
+        currentDnsList = emptyList()
     }
 }
 
 private const val DNS_PORT = 53
+private const val NETWORK_CHANGE_DEBOUNCE_MS = 350L
 
 private fun InetAddress.asSocketAddressText(port: Int): String = when (this) {
     is Inet6Address -> "[$hostAddress]:$port"
