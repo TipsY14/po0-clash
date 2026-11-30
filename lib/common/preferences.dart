@@ -166,6 +166,16 @@ class Preferences {
     );
   }
 
+  Future<bool> getAndroidChinaPowerPresetApplied() async {
+    final sharedPreferencesIns = await sharedPreferencesCompleter.future;
+    return sharedPreferencesIns?.getBool(_androidChinaPowerPresetKey) ?? false;
+  }
+
+  Future<void> saveAndroidChinaPowerPresetApplied(bool value) async {
+    final sharedPreferencesIns = await sharedPreferencesCompleter.future;
+    await sharedPreferencesIns?.setBool(_androidChinaPowerPresetKey, value);
+  }
+
   Future<void> clearPreferences() async {
     final sharedPreferencesIns = await sharedPreferencesCompleter.future;
     await sharedPreferencesIns?.clear();
@@ -173,5 +183,6 @@ class Preferences {
 }
 
 const _lastUpdateCheckAtKey = 'last_update_check_at';
+const _androidChinaPowerPresetKey = 'android_china_power_preset_v1';
 
 final preferences = Preferences();

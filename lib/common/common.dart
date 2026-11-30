@@ -3,6 +3,7 @@ export 'app_ports.dart';
 export 'app_theme.dart';
 export 'app_updater.dart';
 export 'changelog.dart';
+export 'china_power_preset.dart';
 export 'color.dart';
 export 'compute.dart';
 export 'constant.dart';

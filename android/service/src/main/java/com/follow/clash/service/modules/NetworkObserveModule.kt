@@ -22,6 +22,7 @@ private data class NetworkInfo(
     var losingUntilMillis: Long = 0,
     var dnsList: List<InetAddress> = emptyList(),
     var capabilities: NetworkCapabilities? = null,
+    var capabilityMask: Int = 0,
 ) {
     val priorityPenalty: Int
         get() = if (losingUntilMillis > System.currentTimeMillis()) 10 else 0
@@ -55,8 +56,10 @@ internal class NetworkObserveModule(private val service: Service) : ServiceModul
 
     private val callback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) = whileActive {
+            val capabilities = connectivity?.getNetworkCapabilities(network)
             networkInfos[network] = NetworkInfo(
-                capabilities = connectivity?.getNetworkCapabilities(network),
+                capabilities = capabilities,
+                capabilityMask = capabilitiesMask(capabilities),
             )
             updateDns()
         }
@@ -93,9 +96,39 @@ internal class NetworkObserveModule(private val service: Service) : ServiceModul
             network: Network,
             capabilities: NetworkCapabilities,
         ) = whileActive {
-            networkInfos[network]?.capabilities = capabilities
+            val info = networkInfos[network] ?: return@whileActive
+            val mask = capabilitiesMask(capabilities)
+            info.capabilities = capabilities
+            if (mask == info.capabilityMask) {
+                return@whileActive
+            }
+            info.capabilityMask = mask
             updateDns()
         }
+    }
+
+    private fun capabilitiesMask(capabilities: NetworkCapabilities?): Int {
+        if (capabilities == null) return 0
+        var mask = 0
+        if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) mask = mask or (1 shl 0)
+        if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) mask = mask or (1 shl 1)
+        if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) mask = mask or (1 shl 2)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            capabilities.hasTransport(TRANSPORT_USB)
+        ) {
+            mask = mask or (1 shl 3)
+        }
+        if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_BLUETOOTH)) mask = mask or (1 shl 4)
+        if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) mask = mask or (1 shl 5)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM &&
+            capabilities.hasTransport(TRANSPORT_SATELLITE)
+        ) {
+            mask = mask or (1 shl 6)
+        }
+        if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
+            mask = mask or (1 shl 7)
+        }
+        return mask
     }
 
     override fun start() {

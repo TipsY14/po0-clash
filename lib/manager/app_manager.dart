@@ -7,6 +7,7 @@ import 'package:fl_clash/common/idle_memory.dart';
 import 'package:fl_clash/common/native_memory.dart';
 import 'package:fl_clash/common/ui_memory.dart';
 import 'package:fl_clash/enum/enum.dart';
+import 'package:fl_clash/plugins/app.dart';
 import 'package:fl_clash/plugins/po0_screen.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/state.dart';
@@ -90,6 +91,9 @@ class _AppStateManagerState extends ConsumerState<AppStateManager>
         ref.read(whitelistCoordinatorProvider);
         ref.read(po0FirewallProvider.notifier).start();
         ref.read(ggyFirewallProvider.notifier).start();
+        if (system.isAndroid) {
+          unawaited(_applyAndroidChinaPowerPreset());
+        }
       }
     }, fireImmediately: true);
     po0Screen?.listen((screenOn) {
@@ -166,6 +170,35 @@ class _AppStateManagerState extends ConsumerState<AppStateManager>
       _ => null,
     };
     if (visible != null) ref.read(uiVisibleProvider.notifier).value = visible;
+  }
+
+  Future<void> _applyAndroidChinaPowerPreset() async {
+    try {
+      final alreadyApplied = await preferences
+          .getAndroidChinaPowerPresetApplied();
+      if (alreadyApplied || !mounted) {
+        return;
+      }
+      final currentVpn = ref.read(vpnSettingProvider);
+      final nextVpn = await computeAndroidChinaPowerPreset(
+        alreadyApplied: false,
+        current: currentVpn,
+        loadChinaPackages: () async =>
+            await app?.getChinaPackageNames() ?? const <String>[],
+      );
+      if (!mounted) {
+        return;
+      }
+      await preferences.saveAndroidChinaPowerPresetApplied(true);
+      if (nextVpn != null && nextVpn != currentVpn) {
+        ref.read(vpnSettingProvider.notifier).update((_) => nextVpn);
+      }
+    } catch (error) {
+      commonPrint.log(
+        'Failed to apply Android China power preset: $error',
+        logLevel: LogLevel.warning,
+      );
+    }
   }
 
   @override

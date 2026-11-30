@@ -127,4 +127,34 @@ class ChinaPackageMatcherTest {
     fun `an already normalized name survives normalization`() {
         assertEquals("com.example.Foo", ChinaPackageMatcher.classNameOf("com.example.Foo"))
     }
+
+    @Test
+    fun `popular china apps match and international apps are skipped`() {
+        val chinaApps = listOf(
+            "com.sankuai.meituan",
+            "com.jingdong.app.mall",
+            "com.xunmeng.pinduoduo",
+            "com.ss.android.ugc.aweme",
+            "tv.danmaku.bili",
+            "com.xingin.xhs",
+            "com.eg.android.AlipayGphone",
+            "com.autonavi.minimap",
+        )
+        for (name in chinaApps) {
+            assertTrue(name, ChinaPackageMatcher.matchesKnownPrefix(name))
+            assertFalse(name, ChinaPackageMatcher.isSkipped(name))
+        }
+
+        val internationalApps = listOf(
+            "org.telegram.messenger",
+            "com.discord",
+            "com.twitter.android",
+            "com.openai.chatgpt",
+            "com.github.android",
+            "com.spotify.music",
+        )
+        for (name in internationalApps) {
+            assertTrue(name, ChinaPackageMatcher.isSkipped(name))
+        }
+    }
 }

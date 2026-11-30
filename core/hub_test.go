@@ -981,3 +981,70 @@ func TestFormatTrafficValues(t *testing.T) {
 		t.Fatalf("formatTrafficValues = %q, want 123,456,7890,123456", got)
 	}
 }
+
+func fallbackGroup(t *testing.T, name string, members ...string) constant.Proxy {
+	t.Helper()
+
+	proxies := make([]constant.Proxy, 0, len(members))
+	for _, member := range members {
+		proxies = append(proxies, namedProxy(member))
+	}
+
+	health := provider.NewHealthCheck(proxies, "", 0, 0, true, nil)
+	pd, err := provider.NewCompatibleProvider(name+"-provider", proxies, health)
+	if err != nil {
+		t.Fatalf("NewCompatibleProvider: %v", err)
+	}
+
+	group, err := outboundgroup.NewFallback(
+		outboundgroup.GroupCommonOption{Name: name},
+		outboundgroup.FallbackOption{},
+		namedProxy("COMPATIBLE"),
+		[]cp.ProxyProvider{pd},
+	)
+	if err != nil {
+		t.Fatalf("NewFallback: %v", err)
+	}
+	return adapter.NewProxy(group)
+}
+
+func TestCollectActiveProviderNamesSkipsUnselectedGroups(t *testing.T) {
+	fbSelected := fallbackGroup(t, "Auto-HK", "hk-1")
+	fbUnused := fallbackGroup(t, "Auto-US", "us-1")
+	mainSelector := selectorGroup(t, "Proxy", "Auto-HK", "Auto-US", "Direct-Node")
+	globalSelector := selectorGroup(t, "GLOBAL", "Auto-US", "Proxy")
+
+	proxies := map[string]constant.Proxy{
+		"Proxy":       mainSelector,
+		"Auto-HK":     fbSelected,
+		"Auto-US":     fbUnused,
+		"Direct-Node": namedProxy("Direct-Node"),
+		"GLOBAL":      globalSelector,
+	}
+
+	got := collectActiveProviderNames(tunnel.Rule, []string{"Proxy", "DIRECT"}, proxies)
+	if _, ok := got["Auto-HK-provider"]; !ok {
+		t.Fatalf("expected Auto-HK-provider to be active, got %v", got)
+	}
+	if _, ok := got["Auto-US-provider"]; ok {
+		t.Fatalf("did not expect unselected Auto-US-provider to be active, got %v", got)
+	}
+	if _, ok := got["Proxy-provider"]; ok {
+		t.Fatalf("did not expect Selector Proxy-provider to trigger probe, got %v", got)
+	}
+
+	mainSelector.(*adapter.Proxy).ProxyAdapter.(*outboundgroup.Selector).ForceSet("Direct-Node")
+	gotManual := collectActiveProviderNames(tunnel.Rule, []string{"Proxy"}, proxies)
+	if len(gotManual) != 0 {
+		t.Fatalf("expected zero active providers when manual node selected, got %v", gotManual)
+	}
+
+	if gotDirect := collectActiveProviderNames(tunnel.Direct, []string{"Proxy"}, proxies); len(gotDirect) != 0 {
+		t.Fatalf("expected zero active providers in Direct mode, got %v", gotDirect)
+	}
+
+	gotGlobal := collectActiveProviderNames(tunnel.Global, []string{"Proxy"}, proxies)
+	if _, ok := gotGlobal["Auto-US-provider"]; !ok || len(gotGlobal) != 1 {
+		t.Fatalf("expected only GLOBAL selected Auto-US-provider, got %v", gotGlobal)
+	}
+}

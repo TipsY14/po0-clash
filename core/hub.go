@@ -24,6 +24,7 @@ import (
 	"github.com/metacubex/mihomo/component/updater"
 	"github.com/metacubex/mihomo/config"
 	"github.com/metacubex/mihomo/constant"
+	cp "github.com/metacubex/mihomo/constant/provider"
 	"github.com/metacubex/mihomo/hub/executor"
 	"github.com/metacubex/mihomo/listener"
 	"github.com/metacubex/mihomo/log"
@@ -508,13 +509,86 @@ func handleSideLoadExternalProvider(providerName string, data []byte) *MethodErr
 	return nil
 }
 
-// defaultRefreshHealthChecks re-probes every proxy provider off the calling
-// thread. Providers coalesce concurrent checks internally, so an extra call
-// costs nothing when one is already running.
+func collectActiveProviderNames(
+	mode tunnel.TunnelMode,
+	ruleTargets []string,
+	proxies map[string]constant.Proxy,
+) map[string]struct{} {
+	active := make(map[string]struct{})
+	if mode == tunnel.Direct || len(proxies) == 0 {
+		return active
+	}
+
+	var queue []string
+	if mode == tunnel.Global {
+		queue = []string{"GLOBAL"}
+	} else {
+		queue = make([]string, 0, len(ruleTargets))
+		for _, target := range ruleTargets {
+			if target != "" {
+				queue = append(queue, target)
+			}
+		}
+	}
+
+	visited := make(map[string]struct{}, len(queue))
+	for len(queue) > 0 {
+		name := queue[0]
+		queue = queue[1:]
+		if name == "" {
+			continue
+		}
+		if _, seen := visited[name]; seen {
+			continue
+		}
+		visited[name] = struct{}{}
+
+		proxy, ok := proxies[name]
+		if !ok || proxy == nil {
+			continue
+		}
+		var adapterObj any = proxy
+		if wrapper, ok := proxy.(*adapter.Proxy); ok {
+			adapterObj = wrapper.ProxyAdapter
+		}
+		if sel, ok := adapterObj.(*outboundgroup.Selector); ok {
+			if next := sel.Now(); next != "" {
+				queue = append(queue, next)
+			}
+			continue
+		}
+		if pg, ok := adapterObj.(interface{ Providers() []cp.ProxyProvider }); ok {
+			for _, pd := range pg.Providers() {
+				if pd != nil {
+					active[pd.Name()] = struct{}{}
+				}
+			}
+		}
+		if withNow, ok := adapterObj.(interface{ Now() string }); ok {
+			if next := withNow.Now(); next != "" {
+				queue = append(queue, next)
+			}
+		}
+	}
+	return active
+}
+
 func defaultRefreshHealthChecks() {
 	safeGoDetached("refreshHealthChecks", func() {
+		rules := tunnel.Rules()
+		targets := make([]string, 0, len(rules))
+		for _, rule := range rules {
+			targets = append(targets, rule.Adapter())
+		}
+		active := collectActiveProviderNames(tunnel.Mode(), targets, tunnel.AllProxies())
+		if len(active) == 0 {
+			return
+		}
 		for name, p := range tunnel.ProvidersSnapshot() {
-			log.Debugln("[APP] re-checking provider %s after resume", name)
+			if _, ok := active[name]; !ok {
+				continue
+			}
+			log.Debugln("[APP] re-checking active provider %s after resume", name)
 			p.HealthCheck()
 		}
 	})

@@ -336,8 +336,100 @@ Future<({String yaml, String md5})> _makeRealProfileTask(
     for (final cidr in directCidrs) 'IP-CIDR,$cidr,DIRECT,no-resolve',
     ...rules,
   ];
+  if (Platform.isAndroid) {
+    optimizeAndroidProfileConfig(
+      rawConfig,
+      isDefaultDns: overrideDns || !isEnableDns,
+    );
+  }
   final yaml = await _encodeYaml(Map<String, dynamic>.from(rawConfig));
   return (yaml: yaml, md5: yaml.toMd5());
+}
+
+const _androidHealthCheckFloorSeconds = 900;
+const _androidAutoGroupTypes = {'fallback', 'url-test', 'load-balance'};
+
+@visibleForTesting
+void optimizeAndroidProfileConfig(
+  Map<dynamic, dynamic> rawConfig, {
+  required bool isDefaultDns,
+}) {
+  rawConfig['tcp-concurrent'] = false;
+
+  final groups = rawConfig['proxy-groups'];
+  if (groups is List) {
+    rawConfig['proxy-groups'] = [
+      for (final item in groups)
+        if (item is ProxyGroup)
+          _isAutoGroupType(item.type)
+              ? item.copyWith(
+                  lazy: true,
+                  interval: _relaxHealthInterval(item.interval),
+                )
+              : item
+        else if (item is Map)
+          _optimizeRawProxyGroup(item)
+        else
+          item,
+    ];
+  }
+
+  final providers = rawConfig['proxy-providers'];
+  if (providers is Map) {
+    for (final provider in providers.values) {
+      if (provider is! Map) continue;
+      final healthCheck = provider['health-check'];
+      if (healthCheck is! Map) continue;
+      healthCheck['lazy'] = true;
+      final interval = healthCheck['interval'];
+      if (interval is! num || interval < _androidHealthCheckFloorSeconds) {
+        healthCheck['interval'] = _androidHealthCheckFloorSeconds;
+      }
+    }
+  }
+
+  final dns = rawConfig['dns'];
+  if (dns is Map) {
+    dns['cache-algorithm'] ??= 'arc';
+    final enhancedMode = dns['enhanced-mode'];
+    if (isDefaultDns && (enhancedMode == null || enhancedMode == 'fake-ip')) {
+      final nameservers = dns['nameserver'];
+      final hasSystemDns =
+          nameservers is List && nameservers.contains('system://');
+      dns['nameserver'] = [
+        'https://doh.pub/dns-query',
+        if (hasSystemDns) 'system://',
+      ];
+      dns['fallback'] = <String>[];
+      dns['respect-rules'] = true;
+    }
+  }
+}
+
+bool _isAutoGroupType(GroupType type) =>
+    type == GroupType.Fallback ||
+    type == GroupType.URLTest ||
+    type == GroupType.LoadBalance;
+
+int _relaxHealthInterval(int? interval) {
+  if (interval == null || interval < _androidHealthCheckFloorSeconds) {
+    return _androidHealthCheckFloorSeconds;
+  }
+  return interval;
+}
+
+Map<dynamic, dynamic> _optimizeRawProxyGroup(Map<dynamic, dynamic> group) {
+  final rawType = group['type']?.toString().toLowerCase();
+  if (!_androidAutoGroupTypes.contains(rawType)) {
+    return group;
+  }
+  final updated = Map<dynamic, dynamic>.from(group);
+  updated['lazy'] = true;
+  final interval = updated['interval'];
+  if (interval is! num || interval < _androidHealthCheckFloorSeconds) {
+    updated['interval'] = _androidHealthCheckFloorSeconds;
+  }
+  return updated;
 }
 
 Future<List<String>> shakingProfileTask(

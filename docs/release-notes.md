@@ -1,17 +1,18 @@
-po0-clash v6.4.5：极致优化 Android 后台功耗、修复休眠/切网后全节点超时假死问题，并支持 Android 应用内直连/代理 OTA 自动更新。
+po0-clash v6.4.6：面向国内 Android 日常重度使用场景的深度续航与待机功耗优化。
 
 ## 本次更新
 
-- 修复假死与全节点超时：启动清理残留 TUN，绑定底层物理网络，网络切换去抖重置连接与 DNS 缓存，修复 Doze 状态误判及空 DNS 覆盖
-- 降低后台与待机功耗：后台自动抑制高频率请求/日志事件回传，优化 Android Go GC 内存策略与核心休眠冷却，通知栏改为单次 CGO 汇总查询与自适应轮询，优化按连接进程匹配与保活参数
-- 降低白名单与 IP 检测耗电：Android 稳态自适应拉长 po0/ggy 轮询周期，两阶段竞速检测出口 IP
-- 内置 Android 应用内 OTA 更新：支持 24 小时自动检查与手动检查，按设备 ABI 匹配 APK，代理优先/直连兜底下载、SHA-256 校验、自动拉起安装及授权返回自动续装
+- 未选中分组零后台探活：唤醒仅重测当前规则/选中路径实际使用的代理组，未选中的 `fallback` / `url-test` / `load-balance` 不会后台主动发起健康检查
+- 放缓订阅内测速周期：Android 下强制 `fallback` / `url-test` / `load-balance` 与 `proxy-providers` 启用 `lazy: true` 并将健康检查间隔下限抬高至 `900s`
+- 国内应用首次自动绕过 VPN：首次启动自动识别纯国内应用并写入排除列表直连，同时扩充主流国产 App 识别并严格排除常见海外应用（如 Telegram、Discord、Twitter、ChatGPT 等）
+- 精简建连与默认 DNS 开销：Android 强制关闭高耗电并发 TCP 竞速（`tcp-concurrent`），关闭 VPN 下冗余本地 HTTP `systemProxy`，Fake-IP 默认收敛为单 DoH + `respect-rules: true` + `arc` 缓存
+- 息屏空闲软休眠 & 信号降噪：息屏 3 分钟且连续 30 秒无有效流量时主动进入核心低功耗态（亮屏瞬时恢复）；过滤 `NetworkObserveModule` 中频繁信号波动触发的无效回调
 
 ## 升级说明
 
-- 从 `po0-clash` 6.4.4 及以前版本直接覆盖安装即可，已有配置、节点与加白设置保留；Android 构建号递增，签名及应用 ID 保持一致
-- 后续新版本将直接从 `TipsY14/po0-clash` Releases 拉取并支持应用内一键下载安装
+- 从 `v6.4.5` 可直接在应用「关于 → 检查更新」中一键 OTA 覆盖安装；已有配置、节点、分流与加白设置保留
+- 若此前已手动配置过「分应用代理 / 访问控制」，你的原有列表将被完整保留不被覆盖
 
 ## 安装
 
-- Android：`po0-clash-6.4.5-android-arm64-v8a.apk`（主流机型），另提供 `armeabi-v7a` 和 `x86_64` 版本，以及 `po0-clash-6.4.5-android-sha256.txt` 校验文件
+- Android：`po0-clash-6.4.6-android-arm64-v8a.apk`（主流机型），另提供 `armeabi-v7a` 和 `x86_64` 版本，以及 `po0-clash-6.4.6-android-sha256.txt` 校验文件

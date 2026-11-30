@@ -290,6 +290,9 @@ func updateConfig(params *UpdateParams) error {
 	}
 	if params.TCPConcurrent != nil {
 		general.TCPConcurrent = *params.TCPConcurrent
+		if features.Android {
+			general.TCPConcurrent = false
+		}
 		dialer.SetTcpConcurrent(general.TCPConcurrent)
 	}
 	if params.UnifiedDelay != nil {
@@ -403,8 +406,11 @@ func applyConfig(params *SetupParams) error {
 		cfg = fallback
 	}
 
-	if features.Android && cfg.General.FindProcessMode == process.FindProcessAlways {
-		cfg.General.FindProcessMode = process.FindProcessStrict
+	if features.Android {
+		if cfg.General.FindProcessMode == process.FindProcessAlways {
+			cfg.General.FindProcessMode = process.FindProcessStrict
+		}
+		cfg.General.TCPConcurrent = false
 	}
 	currentConfig = cfg
 	hub.ApplyConfig(cfg)

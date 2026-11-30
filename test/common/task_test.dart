@@ -614,4 +614,87 @@ void main() {
     expect(encoded, contains('\n'));
     expect(await mapListTask([1, 2, 3], _double), [2, 4, 6]);
   });
+
+  group('optimizeAndroidProfileConfig', () {
+    test('relaxes auto-group and provider probes and disables tcpConcurrent', () {
+      final rawConfig = <String, dynamic>{
+        'tcp-concurrent': true,
+        'proxy-groups': [
+          {'name': 'Auto', 'type': 'url-test', 'interval': 300, 'lazy': false},
+          {'name': 'Failover', 'type': 'fallback'},
+          {'name': 'LB', 'type': 'load-balance', 'interval': 1800},
+          const ProxyGroup(
+            id: 1,
+            name: 'ModelFallback',
+            type: GroupType.Fallback,
+            interval: 180,
+            lazy: false,
+          ),
+          {'name': 'Manual', 'type': 'select'},
+        ],
+        'proxy-providers': {
+          'airport': {
+            'type': 'http',
+            'health-check': {'enable': true, 'interval': 300, 'lazy': false},
+          },
+        },
+      };
+
+      optimizeAndroidProfileConfig(rawConfig, isDefaultDns: false);
+
+      expect(rawConfig['tcp-concurrent'], isFalse);
+      final groups = rawConfig['proxy-groups'] as List;
+      expect((groups[0] as Map)['lazy'], isTrue);
+      expect((groups[0] as Map)['interval'], 900);
+      expect((groups[1] as Map)['lazy'], isTrue);
+      expect((groups[1] as Map)['interval'], 900);
+      expect((groups[2] as Map)['interval'], 1800);
+      expect((groups[3] as ProxyGroup).lazy, isTrue);
+      expect((groups[3] as ProxyGroup).interval, 900);
+      expect((groups[4] as Map).containsKey('lazy'), isFalse);
+
+      final hc = rawConfig['proxy-providers']['airport']['health-check'] as Map;
+      expect(hc['lazy'], isTrue);
+      expect(hc['interval'], 900);
+    });
+
+    test('slims default fake-ip dns and keeps custom dns nameservers', () {
+      final defaultDnsConfig = <String, dynamic>{
+        'dns': {
+          'enhanced-mode': 'fake-ip',
+          'nameserver': [
+            'https://doh.pub/dns-query',
+            'https://dns.alidns.com/dns-query',
+            'system://',
+          ],
+          'fallback': ['tls://8.8.4.4', 'tls://1.1.1.1'],
+          'respect-rules': false,
+        },
+      };
+
+      optimizeAndroidProfileConfig(defaultDnsConfig, isDefaultDns: true);
+      expect(defaultDnsConfig['dns']['nameserver'], [
+        'https://doh.pub/dns-query',
+        'system://',
+      ]);
+      expect(defaultDnsConfig['dns']['fallback'], isEmpty);
+      expect(defaultDnsConfig['dns']['respect-rules'], isTrue);
+      expect(defaultDnsConfig['dns']['cache-algorithm'], 'arc');
+
+      final customDnsConfig = <String, dynamic>{
+        'dns': {
+          'enhanced-mode': 'fake-ip',
+          'nameserver': ['1.1.1.1', '8.8.8.8'],
+          'fallback': ['tls://9.9.9.9'],
+          'respect-rules': false,
+        },
+      };
+
+      optimizeAndroidProfileConfig(customDnsConfig, isDefaultDns: false);
+      expect(customDnsConfig['dns']['nameserver'], ['1.1.1.1', '8.8.8.8']);
+      expect(customDnsConfig['dns']['fallback'], ['tls://9.9.9.9']);
+      expect(customDnsConfig['dns']['respect-rules'], isFalse);
+      expect(customDnsConfig['dns']['cache-algorithm'], 'arc');
+    });
+  });
 }
