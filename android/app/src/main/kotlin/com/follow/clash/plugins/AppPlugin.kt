@@ -4,6 +4,9 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.ActivityManager
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.Context
@@ -17,6 +20,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.app.ActivityCompat
+import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.ContextCompat.getSystemService
 import androidx.core.content.FileProvider
@@ -220,6 +224,23 @@ class AppPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware 
                 }
             }
 
+            "clearUpdateCache" -> reply(result) {
+                clearUpdateCache()
+            }
+
+            "showUpdateNotification" -> {
+                val title = call.argument<String>("title") ?: "po0-clash"
+                val content = call.argument<String>("content") ?: ""
+                val progress = call.argument<Int>("progress")
+                val max = call.argument<Int>("max")
+                val apkPath = call.argument<String>("apkPath")
+                result.success(showUpdateNotification(title, content, progress, max, apkPath))
+            }
+
+            "cancelUpdateNotification" -> {
+                result.success(cancelUpdateNotification())
+            }
+
             else -> {
                 result.notImplemented()
             }
@@ -305,32 +326,130 @@ class AppPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware 
         }
     }
 
+    private fun createInstallApkIntent(context: Context, path: String): Intent? {
+        val updatesDir = File(context.cacheDir, "updates").canonicalFile
+        val apkFile = File(path).canonicalFile
+        val insideUpdatesDir =
+            apkFile.path.startsWith("${updatesDir.path}${File.separator}")
+        if (!insideUpdatesDir || !apkFile.isFile || !apkFile.name.endsWith(".apk", ignoreCase = true)) {
+            return null
+        }
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.update.fileprovider",
+            apkFile,
+        )
+        return Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            clipData = ClipData.newRawUri(null, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+    }
+
     private fun installApk(path: String): Boolean {
         val context = GlobalState.application
         return try {
-            val updatesDir = File(context.cacheDir, "updates").canonicalFile
-            val apkFile = File(path).canonicalFile
-            val insideUpdatesDir =
-                apkFile.path.startsWith("${updatesDir.path}${File.separator}")
-            if (!insideUpdatesDir || !apkFile.isFile || !apkFile.name.endsWith(".apk", ignoreCase = true)) {
-                return false
-            }
-            val uri = FileProvider.getUriForFile(
-                context,
-                "${context.packageName}.update.fileprovider",
-                apkFile,
-            )
-            val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, "application/vnd.android.package-archive")
-                clipData = ClipData.newRawUri(null, uri)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
+            val intent = createInstallApkIntent(context, path) ?: return false
             (activity ?: context).startActivity(intent)
             true
         } catch (error: Exception) {
             GlobalState.log("Unable to launch APK installer: $error")
             false
         }
+    }
+
+    private fun clearUpdateCache(): Boolean = runCatching {
+        val updatesDir = File(GlobalState.application.cacheDir, "updates")
+        updatesDir.listFiles()?.forEach { file ->
+            val lower = file.name.lowercase()
+            if (file.isFile && (lower.endsWith(".apk") || lower.contains(".part"))) {
+                file.delete()
+            }
+        }
+        true
+    }.getOrDefault(false)
+
+    private fun showUpdateNotification(
+        title: String,
+        content: String,
+        progress: Int?,
+        max: Int?,
+        apkPath: String?,
+    ): Boolean {
+        val context = GlobalState.application
+        val manager = getSystemService(context, NotificationManager::class.java) ?: return false
+        return try {
+            val isReady = !apkPath.isNullOrBlank()
+            val channelId = if (isReady) UPDATE_READY_CHANNEL_ID else UPDATE_PROGRESS_CHANNEL_ID
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                if (manager.getNotificationChannel(UPDATE_PROGRESS_CHANNEL_ID) == null) {
+                    manager.createNotificationChannel(
+                        NotificationChannel(
+                            UPDATE_PROGRESS_CHANNEL_ID,
+                            "Update Downloads",
+                            NotificationManager.IMPORTANCE_LOW,
+                        ),
+                    )
+                }
+                if (manager.getNotificationChannel(UPDATE_READY_CHANNEL_ID) == null) {
+                    manager.createNotificationChannel(
+                        NotificationChannel(
+                            UPDATE_READY_CHANNEL_ID,
+                            "Update Ready",
+                            NotificationManager.IMPORTANCE_DEFAULT,
+                        ),
+                    )
+                }
+            }
+            val builder = NotificationCompat.Builder(context, channelId)
+                .setSmallIcon(R.drawable.ic_launcher_monochrome)
+                .setContentTitle(title)
+                .setContentText(content)
+                .setOnlyAlertOnce(!isReady)
+            if (isReady) {
+                val targetIntent = createInstallApkIntent(context, apkPath!!)
+                    ?: Intent().setComponent(Components.mainActivity)
+                val pendingIntent = PendingIntent.getActivity(
+                    context,
+                    UPDATE_NOTIFICATION_ID,
+                    targetIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+                builder
+                    .setAutoCancel(true)
+                    .setOngoing(false)
+                    .setContentIntent(pendingIntent)
+            } else {
+                val launchIntent = Intent().setComponent(Components.mainActivity)
+                val pendingIntent = PendingIntent.getActivity(
+                    context,
+                    UPDATE_NOTIFICATION_ID,
+                    launchIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+                builder
+                    .setOngoing(true)
+                    .setSilent(true)
+                    .setContentIntent(pendingIntent)
+                if (progress != null && max != null && max > 0) {
+                    builder.setProgress(max, progress.coerceIn(0, max), false)
+                } else {
+                    builder.setProgress(0, 0, true)
+                }
+            }
+            manager.notify(UPDATE_NOTIFICATION_ID, builder.build())
+            true
+        } catch (error: Exception) {
+            GlobalState.log("Unable to post update notification: $error")
+            false
+        }
+    }
+
+    private fun cancelUpdateNotification(): Boolean {
+        val manager = getSystemService(GlobalState.application, NotificationManager::class.java)
+            ?: return false
+        manager.cancel(UPDATE_NOTIFICATION_ID)
+        return true
     }
 
     @Suppress("DEPRECATION")
@@ -547,5 +666,8 @@ class AppPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware 
         const val VPN_PERMISSION_REQUEST_CODE = 1001
         const val NOTIFICATION_PERMISSION_REQUEST_CODE = 1002
         const val INSTALLED_APPS_PERMISSION_REQUEST_CODE = 1003
+        const val UPDATE_NOTIFICATION_ID = GlobalState.NOTIFICATION_ID + 10
+        const val UPDATE_PROGRESS_CHANNEL_ID = "po0_update_progress"
+        const val UPDATE_READY_CHANNEL_ID = "po0_update_ready"
     }
 }

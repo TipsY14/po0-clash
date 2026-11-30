@@ -188,6 +188,113 @@ String formatDownloadSize(int bytes) {
   return '${value.toStringAsFixed(1)} ${units[unitIndex]}';
 }
 
+final _contentRangeTotalPattern = RegExp(r'bytes\s+\d+-\d+/(\d+)');
+
+int? parseContentRangeTotal(String? header) {
+  if (header == null || header.isEmpty) return null;
+  final match = _contentRangeTotalPattern.firstMatch(header.trim());
+  if (match == null) return null;
+  return int.tryParse(match.group(1)!);
+}
+
+List<({int start, int end})> buildByteRanges(int totalSize, int concurrency) {
+  if (totalSize <= 0 || concurrency <= 0) return const [];
+  final chunks = totalSize < concurrency ? totalSize : concurrency;
+  final baseSize = totalSize ~/ chunks;
+  final remainder = totalSize % chunks;
+  final ranges = <({int start, int end})>[];
+  var offset = 0;
+  for (var i = 0; i < chunks; i++) {
+    final size = baseSize + (i < remainder ? 1 : 0);
+    final start = offset;
+    final end = offset + size - 1;
+    ranges.add((start: start, end: end));
+    offset = end + 1;
+  }
+  return ranges;
+}
+
+const _minSegmentedBytes = 2 * 1024 * 1024;
+const _segmentConcurrency = 4;
+const _progressThrottleMs = 150;
+
+Future<void> downloadSegmentedFile(
+  String url,
+  String partPath, {
+  required void Function(int received, int total) onReceiveProgress,
+  CancelToken? cancelToken,
+}) async {
+  final probe = await request.probeRangeSupport(url, cancelToken: cancelToken);
+  if (probe == null ||
+      !probe.supportsRange ||
+      probe.totalSize < _minSegmentedBytes) {
+    await request.downloadFileWithFallback(
+      url,
+      partPath,
+      onReceiveProgress: onReceiveProgress,
+      cancelToken: cancelToken,
+    );
+    return;
+  }
+
+  final totalSize = probe.totalSize;
+  final ranges = buildByteRanges(totalSize, _segmentConcurrency);
+  final chunkPaths = [
+    for (var i = 0; i < ranges.length; i++) '$partPath.$i',
+  ];
+  final segmentBytes = List<int>.filled(ranges.length, 0);
+  final resolvedUrl = probe.finalUri.toString();
+  var lastEmitMs = 0;
+
+  int sumReceived() {
+    var total = 0;
+    for (final count in segmentBytes) {
+      total += count;
+    }
+    return total > totalSize ? totalSize : total;
+  }
+
+  void emitProgress({bool force = false}) {
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    if (force || nowMs - lastEmitMs >= _progressThrottleMs) {
+      lastEmitMs = nowMs;
+      onReceiveProgress(sumReceived(), totalSize);
+    }
+  }
+
+  try {
+    await Future.wait([
+      for (var i = 0; i < ranges.length; i++)
+        request.downloadRangeSegment(
+          resolvedUrl,
+          chunkPaths[i],
+          start: ranges[i].start,
+          end: ranges[i].end,
+          cancelToken: cancelToken,
+          onSegmentProgress: (bytes) {
+            segmentBytes[i] = bytes;
+            emitProgress();
+          },
+        ),
+    ]);
+
+    final sink = File(partPath).openWrite();
+    try {
+      for (final chunkPath in chunkPaths) {
+        await sink.addStream(File(chunkPath).openRead());
+      }
+      await sink.flush();
+    } finally {
+      await sink.close();
+    }
+    emitProgress(force: true);
+  } finally {
+    for (final chunkPath in chunkPaths) {
+      await _deleteQuietly(chunkPath);
+    }
+  }
+}
+
 typedef ApkDownloadFn =
     Future<void> Function(
       String url,
@@ -217,8 +324,8 @@ Future<String> downloadAndVerifyApk({
 
   await for (final entity in dir.list(followLinks: false)) {
     if (entity is File && entity.path != targetPath) {
-      final lower = entity.path.toLowerCase();
-      if (lower.endsWith('.apk') || lower.endsWith('.part')) {
+      final lower = p.basename(entity.path).toLowerCase();
+      if (lower.endsWith('.apk') || lower.contains('.part')) {
         try {
           await entity.delete();
         } catch (_) {}
@@ -226,7 +333,17 @@ Future<String> downloadAndVerifyApk({
     }
   }
 
-  final downloader = downloadFile ?? request.downloadFileWithFallback;
+  var lastProgressMs = 0;
+  void throttledProgress(int received, int total) {
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final isComplete = total > 0 && received >= total;
+    if (isComplete || nowMs - lastProgressMs >= _progressThrottleMs) {
+      lastProgressMs = nowMs;
+      onProgress(received, total);
+    }
+  }
+
+  final downloader = downloadFile ?? downloadSegmentedFile;
   final candidateUrls = <String>[
     apkAsset.downloadUrl,
     if (updateMirrorPrefix.isNotEmpty)
@@ -240,7 +357,7 @@ Future<String> downloadAndVerifyApk({
       await downloader(
         url,
         partPath,
-        onReceiveProgress: onProgress,
+        onReceiveProgress: throttledProgress,
         cancelToken: cancelToken,
       );
       downloaded = true;

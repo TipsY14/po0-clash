@@ -93,6 +93,10 @@ class _AppStateManagerState extends ConsumerState<AppStateManager>
         ref.read(ggyFirewallProvider.notifier).start();
         if (system.isAndroid) {
           unawaited(_applyAndroidChinaPowerPreset());
+          if (!appUpdateManager.isDownloading &&
+              appUpdateManager.downloadedPath == null) {
+            unawaited(app?.clearUpdateCache());
+          }
         }
       }
     }, fireImmediately: true);
@@ -152,6 +156,9 @@ class _AppStateManagerState extends ConsumerState<AppStateManager>
       render?.resume();
       ref.read(po0FirewallProvider.notifier).pollIfDue();
       ref.read(ggyFirewallProvider.notifier).pollIfDue();
+      if (system.isAndroid) {
+        unawaited(appUpdateManager.onAppResumed());
+      }
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) {
           return;
@@ -169,7 +176,10 @@ class _AppStateManagerState extends ConsumerState<AppStateManager>
       AppLifecycleState.resumed => true,
       _ => null,
     };
-    if (visible != null) ref.read(uiVisibleProvider.notifier).value = visible;
+    if (visible != null) {
+      ref.read(uiVisibleProvider.notifier).value = visible;
+      appUpdateManager.setAppForeground(visible);
+    }
   }
 
   Future<void> _applyAndroidChinaPowerPreset() async {

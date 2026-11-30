@@ -208,6 +208,32 @@ class App {
         false;
   }
 
+  Future<bool> clearUpdateCache() async {
+    return await methodChannel.invokeMethod<bool>('clearUpdateCache') ?? false;
+  }
+
+  Future<bool> showUpdateNotification({
+    required String title,
+    required String content,
+    int? progress,
+    int? max,
+    String? apkPath,
+  }) async {
+    return await methodChannel.invokeMethod<bool>('showUpdateNotification', {
+          'title': title,
+          'content': content,
+          'progress': progress,
+          'max': max,
+          'apkPath': apkPath,
+        }) ??
+        false;
+  }
+
+  Future<bool> cancelUpdateNotification() async {
+    return await methodChannel.invokeMethod<bool>('cancelUpdateNotification') ??
+        false;
+  }
+
   Future<bool> didCrashOnPreviousExecution() async {
     try {
       final value = await methodChannel

@@ -219,6 +219,17 @@ void main() {
     expect(await app.canRequestPackageInstalls(), isTrue);
     expect(await app.openInstallPermissionSettings(), isTrue);
     expect(await app.installApk('/cache/updates/app.apk'), isTrue);
+    expect(await app.clearUpdateCache(), isTrue);
+    expect(
+      await app.showUpdateNotification(
+        title: 'Update',
+        content: '10 MB / 50 MB',
+        progress: 20,
+        max: 100,
+      ),
+      isTrue,
+    );
+    expect(await app.cancelUpdateNotification(), isTrue);
 
     expect(calls.map((c) => c.method).toList(), [
       'getSupportedAbis',
@@ -226,8 +237,18 @@ void main() {
       'canRequestPackageInstalls',
       'openInstallPermissionSettings',
       'installApk',
+      'clearUpdateCache',
+      'showUpdateNotification',
+      'cancelUpdateNotification',
     ]);
-    expect(calls.last.arguments, {'path': '/cache/updates/app.apk'});
+    expect(calls[4].arguments, {'path': '/cache/updates/app.apk'});
+    expect(calls[6].arguments, {
+      'title': 'Update',
+      'content': '10 MB / 50 MB',
+      'progress': 20,
+      'max': 100,
+      'apkPath': null,
+    });
   });
 
   test('falls back safely when OTA method calls return null', () async {
@@ -240,5 +261,11 @@ void main() {
     expect(await app.canRequestPackageInstalls(), isFalse);
     expect(await app.openInstallPermissionSettings(), isFalse);
     expect(await app.installApk('/cache/updates/a.apk'), isFalse);
+    expect(await app.clearUpdateCache(), isFalse);
+    expect(
+      await app.showUpdateNotification(title: 'Update', content: 'Ready'),
+      isFalse,
+    );
+    expect(await app.cancelUpdateNotification(), isFalse);
   });
 }

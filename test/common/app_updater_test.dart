@@ -163,6 +163,31 @@ void main() {
     });
   });
 
+  group('segmented range helpers', () {
+    test('parseContentRangeTotal parses total byte length cleanly', () {
+      expect(parseContentRangeTotal('bytes 0-0/55844633'), 55844633);
+      expect(parseContentRangeTotal('bytes 10-20/100'), 100);
+      expect(parseContentRangeTotal('bytes */100'), isNull);
+      expect(parseContentRangeTotal(null), isNull);
+    });
+
+    test('buildByteRanges partitions total bytes without gaps or overlap', () {
+      final ranges = buildByteRanges(10, 4);
+      expect(ranges, [
+        (start: 0, end: 2),
+        (start: 3, end: 5),
+        (start: 6, end: 7),
+        (start: 8, end: 9),
+      ]);
+      expect(buildByteRanges(0, 4), isEmpty);
+      expect(buildByteRanges(3, 4), [
+        (start: 0, end: 0),
+        (start: 1, end: 1),
+        (start: 2, end: 2),
+      ]);
+    });
+  });
+
   group('downloadAndVerifyApk', () {
     late Directory tempDir;
 

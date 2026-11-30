@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/providers/action.dart';
 import 'package:fl_clash/providers/app.dart';
@@ -66,6 +68,10 @@ Future<void> tapCancel(WidgetTester tester) async {
 }
 
 void main() {
+  setUp(() {
+    appUpdateManager.reset();
+  });
+
   setUpAll(() {
     globalState.packageInfo = PackageInfo(
       appName: 'po0-clash',
@@ -218,6 +224,52 @@ void main() {
 
       await tapCancel(tester);
       expect(await future, isFalse);
+    });
+
+    testWidgets('minimizing keeps background download running', (tester) async {
+      final gate = Completer<String>();
+      final manager = AppUpdateManager(
+        getCacheDir: () async => '/tmp/updates',
+        downloadApk: ({
+          required info,
+          required apkAsset,
+          required saveDir,
+          required onProgress,
+          cancelToken,
+        }) => gate.future,
+        showNotification: ({
+          required title,
+          required content,
+          progress,
+          max,
+          apkPath,
+        }) async => true,
+        cancelNotification: () async => true,
+      );
+      addTearDown(manager.dispose);
+
+      await pumpApp(tester);
+      final dialogFuture = dialogs.showCommonDialog<bool>(
+        child: AppUpdateDialog(
+          info: info,
+          apkAsset: asset,
+          changelog: const TextSpan(text: 'Downloading'),
+          isUser: true,
+          manager: manager,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byType(FilledButton));
+      await tester.pump();
+      expect(manager.isDownloading, isTrue);
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+
+      await tester.tap(find.byType(FilledButton));
+      await tester.pumpAndSettle();
+
+      expect(await dialogFuture, isTrue);
+      expect(manager.isDownloading, isTrue);
     });
   });
 }

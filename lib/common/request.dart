@@ -175,6 +175,135 @@ class Request {
     throw StateError(lastError?.toString() ?? 'Download failed');
   }
 
+  Future<({Uri finalUri, int totalSize, bool supportsRange})?>
+  probeRangeSupport(String url, {CancelToken? cancelToken}) async {
+    final clients = _read != null ? [_clashDio, dio] : [dio];
+    for (final client in clients) {
+      try {
+        final response = await client
+            .get<List<int>>(
+              url,
+              cancelToken: cancelToken,
+              options: Options(
+                responseType: ResponseType.bytes,
+                headers: const {
+                  'Range': 'bytes=0-0',
+                  'User-Agent': browserUa,
+                },
+                sendTimeout: const Duration(seconds: 15),
+                receiveTimeout: const Duration(seconds: 15),
+                validateStatus: (code) => code != null && code < 400,
+              ),
+            )
+            .timeout(const Duration(seconds: 20));
+        if (response.statusCode == HttpStatus.partialContent) {
+          final total = parseContentRangeTotal(
+            response.headers.value('content-range'),
+          );
+          if (total != null && total > 0) {
+            return (
+              finalUri: response.realUri,
+              totalSize: total,
+              supportsRange: true,
+            );
+          }
+        }
+        final contentLength = int.tryParse(
+          response.headers.value(HttpHeaders.contentLengthHeader) ?? '',
+        );
+        return (
+          finalUri: response.realUri,
+          totalSize: contentLength ?? 0,
+          supportsRange: false,
+        );
+      } catch (e) {
+        if (e is DioException && e.type == DioExceptionType.cancel) {
+          rethrow;
+        }
+      }
+    }
+    return null;
+  }
+
+  Future<void> downloadRangeSegment(
+    String url,
+    String chunkPath, {
+    required int start,
+    required int end,
+    void Function(int segmentBytes)? onSegmentProgress,
+    CancelToken? cancelToken,
+  }) async {
+    final clients = _read != null ? [_clashDio, dio] : [dio];
+    final expectedBytes = end - start + 1;
+    Object? lastError;
+    for (final client in clients) {
+      var written = 0;
+      onSegmentProgress?.call(0);
+      for (var attempt = 0; attempt < 3; attempt++) {
+        try {
+          final rangeStart = start + written;
+          final response = await client.get<ResponseBody>(
+            url,
+            cancelToken: cancelToken,
+            options: Options(
+              responseType: ResponseType.stream,
+              headers: {
+                'Range': 'bytes=$rangeStart-$end',
+                'User-Agent': browserUa,
+              },
+              sendTimeout: const Duration(seconds: 15),
+              receiveTimeout: const Duration(seconds: 30),
+            ),
+          );
+          if (response.statusCode != HttpStatus.partialContent &&
+              !(rangeStart == 0 && response.statusCode == HttpStatus.ok)) {
+            throw StateError('Unexpected HTTP status ${response.statusCode}');
+          }
+          final body = response.data;
+          if (body == null) {
+            throw StateError('Empty response stream');
+          }
+          final mode = written == 0 ? FileMode.write : FileMode.writeOnlyAppend;
+          final sink = File(chunkPath).openWrite(mode: mode);
+          try {
+            await for (final chunk in body.stream) {
+              if (cancelToken?.isCancelled ?? false) {
+                throw DioException(
+                  requestOptions: response.requestOptions,
+                  type: DioExceptionType.cancel,
+                );
+              }
+              sink.add(chunk);
+              written += chunk.length;
+              onSegmentProgress?.call(written);
+            }
+            await sink.flush();
+          } finally {
+            await sink.close();
+          }
+          if (written >= expectedBytes) {
+            return;
+          }
+          lastError = StateError('Short segment ($written/$expectedBytes)');
+        } catch (e) {
+          if (e is DioException && e.type == DioExceptionType.cancel) {
+            rethrow;
+          }
+          lastError = e;
+        }
+      }
+      try {
+        final partial = File(chunkPath);
+        if (partial.existsSync()) {
+          await partial.delete();
+        }
+      } catch (_) {}
+    }
+    if (lastError is Exception) throw lastError;
+    if (lastError is Error) throw lastError;
+    throw StateError(lastError?.toString() ?? 'Segment download failed');
+  }
+
   final Map<String, IpInfo Function(Map<String, dynamic>)> _primaryIpSources = {
     'https://api.ip.sb/geoip': IpInfo.fromIpSbJson,
     'https://ipwho.is': IpInfo.fromIpWhoIsJson,
