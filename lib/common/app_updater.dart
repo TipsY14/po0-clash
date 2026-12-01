@@ -146,6 +146,14 @@ ReleaseAsset? findSha256Asset(List<ReleaseAsset> assets, String apkName) {
   }
   for (final asset in assets) {
     final lower = asset.name.toLowerCase();
+    if (lower.contains('android') &&
+        lower.contains('sha256') &&
+        lower.endsWith('.txt')) {
+      return asset;
+    }
+  }
+  for (final asset in assets) {
+    final lower = asset.name.toLowerCase();
     if (lower.contains('sha256') && lower.endsWith('.txt')) {
       return asset;
     }

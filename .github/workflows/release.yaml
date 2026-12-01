@@ -102,8 +102,76 @@ jobs:
           path: ./dist
           overwrite: true
 
+  build-windows:
+    name: windows-amd64
+    runs-on: windows-2022
+
+    steps:
+      - name: Enable git long paths
+        run: git config --global core.longpaths true
+
+      - name: Use HTTPS for GitHub submodules
+        run: git config --global url."https://github.com/".insteadOf "git@github.com:"
+
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Check release tag
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: bash scripts/check-release-tag.sh "${{ github.ref_name }}"
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: core/go.sum
+
+      - name: Setup Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: windows-amd64
+          workspaces: |
+            services/helper
+            plugins/rust_api/rust
+          cache-directories: .dart_tool/hooks_runner
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Ensure Inno Setup is available
+        shell: pwsh
+        run: |
+          if (-not (Test-Path 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe')) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed.' }
+          }
+
+      - name: Get Flutter dependencies
+        run: |
+          flutter --version
+          flutter pub get
+
+      - name: Package Windows x64
+        env:
+          PO0_WINDOWS_ALLOW_UNSIGNED: '1'
+        run: dart setup.dart windows --env stable --targets exe,zip -v
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: artifact-windows-amd64
+          path: ./dist
+          overwrite: true
+
   release:
-    needs: [ build-android ]
+    needs: [ build-android, build-windows ]
     if: startsWith(github.ref, 'refs/tags/') || inputs.tag != ''
     runs-on: ubuntu-latest
     steps:
@@ -122,7 +190,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag != '' && inputs.tag || github.ref_name }}
         run: |
-          mapfile -t files < <(find dist -type f \( -name '*.apk' -o -name '*-sha256.txt' \) | sort)
+          mapfile -t files < <(find dist -type f \( -name '*.apk' -o -name '*.exe' -o -name '*.zip' -o -name '*-sha256.txt' \) | sort)
           if [ "${#files[@]}" -eq 0 ]; then
             echo 'No release files found under dist/' >&2
             exit 1

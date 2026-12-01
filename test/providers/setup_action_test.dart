@@ -900,7 +900,7 @@ void main() {
     }
 
     test(
-      'the master switch injects the direct listener and route exclusion',
+      'the master switch injects the direct listener and direct rule',
       () async {
         final yaml = await profileYaml(const Po0FirewallProps(enable: true));
         expect(yaml, contains('po0-direct'));

@@ -477,17 +477,17 @@ void main() {
       return loadYaml(result.yaml) as YamlMap;
     }
 
-    test('routes the API DIRECT and keeps it out of TUN', () async {
-      final config = await build(const [po0FirewallDirectCidr]);
-      expect(config['rules'], [
-        'IP-CIDR,124.221.69.228/32,DIRECT,no-resolve',
-        'MATCH,Proxy',
-      ]);
-      expect(config['tun']['route-exclude-address'], [
-        '192.168.0.0/16',
-        '124.221.69.228/32',
-      ]);
-    });
+    test(
+      'routes the API DIRECT without splitting TUN default route',
+      () async {
+        final config = await build(const [po0FirewallDirectCidr]);
+        expect(config['rules'], [
+          'IP-CIDR,124.221.69.228/32,DIRECT,no-resolve',
+          'MATCH,Proxy',
+        ]);
+        expect(config['tun']['route-exclude-address'], ['192.168.0.0/16']);
+      },
+    );
 
     test('keeps the direct listener in the written profile', () async {
       final config = await build(const [], listener: true);

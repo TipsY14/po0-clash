@@ -221,14 +221,6 @@ Future<({String yaml, String md5})> _makeRealProfileTask(
   rawConfig['tun']['stack'] = realPatchConfig.tun.stack.name;
   rawConfig['tun']['route-address'] = realPatchConfig.tun.routeAddress;
   rawConfig['tun']['auto-route'] = realPatchConfig.tun.autoRoute;
-  final directCidrs = data.directCidrs;
-  if (directCidrs.isNotEmpty) {
-    final excluded = rawConfig['tun']['route-exclude-address'];
-    rawConfig['tun']['route-exclude-address'] = {
-      if (excluded is List) ...excluded.map((item) => '$item'),
-      ...directCidrs,
-    }.toList();
-  }
   rawConfig['geodata-loader'] = realPatchConfig.geodataLoader.name;
   rawConfig['geo-auto-update'] = realPatchConfig.geoAutoUpdate;
   rawConfig['geo-update-interval'] = realPatchConfig.geoUpdateInterval;
@@ -332,6 +324,7 @@ Future<({String yaml, String md5})> _makeRealProfileTask(
   if (data.proxyGroups.isNotEmpty) {
     rawConfig['proxy-groups'] = data.proxyGroups;
   }
+  final directCidrs = data.directCidrs;
   rawConfig['rules'] = [
     for (final cidr in directCidrs) 'IP-CIDR,$cidr,DIRECT,no-resolve',
     ...rules,

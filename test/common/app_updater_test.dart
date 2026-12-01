@@ -128,6 +128,26 @@ void main() {
       expect(findSha256Asset(const [], 'foo.apk'), isNull);
     });
 
+    test('prefers android sha256 manifest over windows sha256 manifest', () {
+      const assets = [
+        ReleaseAsset(
+          name: 'po0-clash-6.4.7-windows-amd64-sha256.txt',
+          downloadUrl: 'https://example.com/windows-sha256.txt',
+          size: 120,
+        ),
+        ReleaseAsset(
+          name: 'po0-clash-6.4.7-android-sha256.txt',
+          downloadUrl: 'https://example.com/android-sha256.txt',
+          size: 120,
+        ),
+      ];
+
+      expect(
+        findSha256Asset(assets, 'po0-clash-6.4.7-android-arm64-v8a.apk')?.name,
+        'po0-clash-6.4.7-android-sha256.txt',
+      );
+    });
+
     test('parses sha256sum and colon formats with paths', () {
       final hashA = 'a' * 64;
       final hashB = 'B' * 64;

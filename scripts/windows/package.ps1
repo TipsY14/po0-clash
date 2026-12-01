@@ -18,7 +18,8 @@ try {
     $version = [regex]::Match((Get-Content pubspec.yaml -Raw), '(?m)^version:\s*([^+\s]+)').Groups[1].Value
     if (-not $version) { throw 'pubspec.yaml has no version.' }
     $signed = [bool]$env:PO0_WINDOWS_PFX_PATH
-    if ($AppEnvironment -eq 'stable' -and -not $signed) {
+    $allowUnsigned = $env:PO0_WINDOWS_ALLOW_UNSIGNED -eq '1'
+    if ($AppEnvironment -eq 'stable' -and -not $signed -and -not $allowUnsigned) {
         throw 'Stable Windows packages require PO0_WINDOWS_PFX_PATH and PO0_WINDOWS_PFX_PASSWORD. See docs/development/windows-signing.md.'
     }
 

@@ -2,10 +2,10 @@
 AppId={{67A8CFA2-EC79-4DD3-AB44-75CDD5C3B591}
 AppVersion={#AppVersion}
 AppName=po0-clash
-AppPublisher=yuuuki-creation
-AppPublisherURL=https://github.com/yuuuki-creation/po0-clash
-AppSupportURL=https://github.com/yuuuki-creation/po0-clash/issues
-AppUpdatesURL=https://github.com/yuuuki-creation/po0-clash/releases
+AppPublisher=TipsY14
+AppPublisherURL=https://github.com/TipsY14/po0-clash
+AppSupportURL=https://github.com/TipsY14/po0-clash/issues
+AppUpdatesURL=https://github.com/TipsY14/po0-clash/releases
 DefaultDirName={autopf}\po0-clash
 DisableProgramGroupPage=yes
 OutputDir={#OutputDir}
