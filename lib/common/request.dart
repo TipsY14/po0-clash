@@ -9,6 +9,8 @@ import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/state.dart';
 
+typedef RangeProbeResult = ({Uri finalUri, int totalSize, bool supportsRange});
+
 class Request {
   late final Dio dio;
   late final Dio _clashDio;
@@ -175,8 +177,10 @@ class Request {
     throw StateError(lastError?.toString() ?? 'Download failed');
   }
 
-  Future<({Uri finalUri, int totalSize, bool supportsRange})?>
-  probeRangeSupport(String url, {CancelToken? cancelToken}) async {
+  Future<RangeProbeResult?> probeRangeSupport(
+    String url, {
+    CancelToken? cancelToken,
+  }) async {
     final clients = _read != null ? [_clashDio, dio] : [dio];
     for (final client in clients) {
       try {
@@ -186,10 +190,7 @@ class Request {
               cancelToken: cancelToken,
               options: Options(
                 responseType: ResponseType.bytes,
-                headers: const {
-                  'Range': 'bytes=0-0',
-                  'User-Agent': browserUa,
-                },
+                headers: const {'Range': 'bytes=0-0', 'User-Agent': browserUa},
                 sendTimeout: const Duration(seconds: 15),
                 receiveTimeout: const Duration(seconds: 15),
                 validateStatus: (code) => code != null && code < 400,

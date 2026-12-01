@@ -6,6 +6,18 @@ import 'package:fl_clash/common/common.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
+Future<bool> _noopShowNotification({
+  required String title,
+  required String content,
+  int? progress,
+  int? max,
+  String? apkPath,
+}) async => true;
+
+Future<bool> _noopCancelNotification() async => true;
+
+Future<bool> _noopBool() async => true;
+
 void main() {
   late Directory tempDir;
   late AppUpdateInfo info;
@@ -38,37 +50,33 @@ void main() {
     String? installedPath;
     var canceledCount = 0;
     final apkFile = File(p.join(tempDir.path, apkAsset.name));
+    Future<String> downloadApk({
+      required AppUpdateInfo info,
+      required ReleaseAsset apkAsset,
+      required String saveDir,
+      required void Function(int received, int total) onProgress,
+      CancelToken? cancelToken,
+    }) async {
+      await apkFile.writeAsString('apk-bytes');
+      onProgress(512, 1024);
+      onProgress(1024, 1024);
+      return apkFile.path;
+    }
+
     final manager = AppUpdateManager(
       getCacheDir: () async => tempDir.path,
-      canInstall: () async => true,
-      openPermissionSettings: () async => true,
+      canInstall: _noopBool,
+      openPermissionSettings: _noopBool,
       launchInstaller: (path) async {
         installedPath = path;
         return true;
       },
-      showNotification: ({
-        required title,
-        required content,
-        progress,
-        max,
-        apkPath,
-      }) async => true,
+      showNotification: _noopShowNotification,
       cancelNotification: () async {
         canceledCount++;
         return true;
       },
-      downloadApk: ({
-        required info,
-        required apkAsset,
-        required saveDir,
-        required onProgress,
-        cancelToken,
-      }) async {
-        await apkFile.writeAsString('apk-bytes');
-        onProgress(512, 1024);
-        onProgress(1024, 1024);
-        return apkFile.path;
-      },
+      downloadApk: downloadApk,
     );
     addTearDown(manager.dispose);
 
@@ -91,37 +99,41 @@ void main() {
       String? notifiedApkPath;
       String? installedPath;
       final apkFile = File(p.join(tempDir.path, apkAsset.name));
+      Future<bool> showNotification({
+        required String title,
+        required String content,
+        int? progress,
+        int? max,
+        String? apkPath,
+      }) async {
+        if (apkPath != null) {
+          notifiedApkPath = apkPath;
+        }
+        return true;
+      }
+
+      Future<String> downloadApk({
+        required AppUpdateInfo info,
+        required ReleaseAsset apkAsset,
+        required String saveDir,
+        required void Function(int received, int total) onProgress,
+        CancelToken? cancelToken,
+      }) async {
+        await apkFile.writeAsString('apk-bytes');
+        return apkFile.path;
+      }
+
       final manager = AppUpdateManager(
         getCacheDir: () async => tempDir.path,
-        canInstall: () async => true,
-        openPermissionSettings: () async => true,
+        canInstall: _noopBool,
+        openPermissionSettings: _noopBool,
         launchInstaller: (path) async {
           installedPath = path;
           return true;
         },
-        showNotification: ({
-          required title,
-          required content,
-          progress,
-          max,
-          apkPath,
-        }) async {
-          if (apkPath != null) {
-            notifiedApkPath = apkPath;
-          }
-          return true;
-        },
-        cancelNotification: () async => true,
-        downloadApk: ({
-          required info,
-          required apkAsset,
-          required saveDir,
-          required onProgress,
-          cancelToken,
-        }) async {
-          await apkFile.writeAsString('apk-bytes');
-          return apkFile.path;
-        },
+        showNotification: showNotification,
+        cancelNotification: _noopCancelNotification,
+        downloadApk: downloadApk,
       );
       addTearDown(manager.dispose);
 
@@ -146,104 +158,93 @@ void main() {
     },
   );
 
-  test(
-    'opens permission settings and resumes install once granted',
-    () async {
-      var allowInstall = false;
-      var openedSettings = 0;
-      String? installedPath;
-      final apkFile = File(p.join(tempDir.path, apkAsset.name));
-      final manager = AppUpdateManager(
-        getCacheDir: () async => tempDir.path,
-        canInstall: () async => allowInstall,
-        openPermissionSettings: () async {
-          openedSettings++;
-          return true;
-        },
-        launchInstaller: (path) async {
-          installedPath = path;
-          return true;
-        },
-        showNotification: ({
-          required title,
-          required content,
-          progress,
-          max,
-          apkPath,
-        }) async => true,
-        cancelNotification: () async => true,
-        downloadApk: ({
-          required info,
-          required apkAsset,
-          required saveDir,
-          required onProgress,
-          cancelToken,
-        }) async {
-          await apkFile.writeAsString('apk-bytes');
-          return apkFile.path;
-        },
-      );
-      addTearDown(manager.dispose);
+  test('opens permission settings and resumes install once granted', () async {
+    var allowInstall = false;
+    var openedSettings = 0;
+    String? installedPath;
+    final apkFile = File(p.join(tempDir.path, apkAsset.name));
+    Future<String> downloadApk({
+      required AppUpdateInfo info,
+      required ReleaseAsset apkAsset,
+      required String saveDir,
+      required void Function(int received, int total) onProgress,
+      CancelToken? cancelToken,
+    }) async {
+      await apkFile.writeAsString('apk-bytes');
+      return apkFile.path;
+    }
 
-      final launched = await manager.startDownload(
-        info: info,
-        apkAsset: apkAsset,
-        title: 'Update',
-        readySubtitle: 'Ready',
-      );
+    final manager = AppUpdateManager(
+      getCacheDir: () async => tempDir.path,
+      canInstall: () async => allowInstall,
+      openPermissionSettings: () async {
+        openedSettings++;
+        return true;
+      },
+      launchInstaller: (path) async {
+        installedPath = path;
+        return true;
+      },
+      showNotification: _noopShowNotification,
+      cancelNotification: _noopCancelNotification,
+      downloadApk: downloadApk,
+    );
+    addTearDown(manager.dispose);
 
-      expect(launched, isFalse);
-      expect(openedSettings, 1);
-      expect(manager.phase, AppUpdatePhase.needsPermission);
-      expect(installedPath, isNull);
+    final launched = await manager.startDownload(
+      info: info,
+      apkAsset: apkAsset,
+      title: 'Update',
+      readySubtitle: 'Ready',
+    );
 
-      allowInstall = true;
-      await manager.onAppResumed();
+    expect(launched, isFalse);
+    expect(openedSettings, 1);
+    expect(manager.phase, AppUpdatePhase.needsPermission);
+    expect(installedPath, isNull);
 
-      expect(installedPath, apkFile.path);
-      expect(manager.phase, AppUpdatePhase.readyToInstall);
-    },
-  );
+    allowInstall = true;
+    await manager.onAppResumed();
+
+    expect(installedPath, apkFile.path);
+    expect(manager.phase, AppUpdatePhase.readyToInstall);
+  });
 
   test('canceling resets phase to idle and cancels notification', () async {
     var canceledNotifications = 0;
     final gate = Completer<void>();
+    Future<String> downloadApk({
+      required AppUpdateInfo info,
+      required ReleaseAsset apkAsset,
+      required String saveDir,
+      required void Function(int received, int total) onProgress,
+      CancelToken? cancelToken,
+    }) async {
+      cancelToken?.whenCancel.then((_) {
+        if (!gate.isCompleted) {
+          gate.completeError(
+            DioException(
+              requestOptions: RequestOptions(path: apkAsset.downloadUrl),
+              type: DioExceptionType.cancel,
+            ),
+          );
+        }
+      });
+      await gate.future;
+      return p.join(saveDir, apkAsset.name);
+    }
+
     final manager = AppUpdateManager(
       getCacheDir: () async => tempDir.path,
-      canInstall: () async => true,
-      openPermissionSettings: () async => true,
+      canInstall: _noopBool,
+      openPermissionSettings: _noopBool,
       launchInstaller: (_) async => true,
-      showNotification: ({
-        required title,
-        required content,
-        progress,
-        max,
-        apkPath,
-      }) async => true,
+      showNotification: _noopShowNotification,
       cancelNotification: () async {
         canceledNotifications++;
         return true;
       },
-      downloadApk: ({
-        required info,
-        required apkAsset,
-        required saveDir,
-        required onProgress,
-        cancelToken,
-      }) async {
-        cancelToken?.whenCancel.then((_) {
-          if (!gate.isCompleted) {
-            gate.completeError(
-              DioException(
-                requestOptions: RequestOptions(path: apkAsset.downloadUrl),
-                type: DioExceptionType.cancel,
-              ),
-            );
-          }
-        });
-        await gate.future;
-        return p.join(saveDir, apkAsset.name);
-      },
+      downloadApk: downloadApk,
     );
     addTearDown(manager.dispose);
 

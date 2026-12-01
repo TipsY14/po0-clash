@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:dio/dio.dart';
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/providers/action.dart';
 import 'package:fl_clash/providers/app.dart';
@@ -228,22 +229,26 @@ void main() {
 
     testWidgets('minimizing keeps background download running', (tester) async {
       final gate = Completer<String>();
+      Future<String> downloadApk({
+        required AppUpdateInfo info,
+        required ReleaseAsset apkAsset,
+        required String saveDir,
+        required void Function(int received, int total) onProgress,
+        CancelToken? cancelToken,
+      }) => gate.future;
+
+      Future<bool> showNotification({
+        required String title,
+        required String content,
+        int? progress,
+        int? max,
+        String? apkPath,
+      }) async => true;
+
       final manager = AppUpdateManager(
         getCacheDir: () async => '/tmp/updates',
-        downloadApk: ({
-          required info,
-          required apkAsset,
-          required saveDir,
-          required onProgress,
-          cancelToken,
-        }) => gate.future,
-        showNotification: ({
-          required title,
-          required content,
-          progress,
-          max,
-          apkPath,
-        }) async => true,
+        downloadApk: downloadApk,
+        showNotification: showNotification,
         cancelNotification: () async => true,
       );
       addTearDown(manager.dispose);

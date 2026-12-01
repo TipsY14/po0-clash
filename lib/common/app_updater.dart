@@ -247,9 +247,7 @@ Future<void> downloadSegmentedFile(
 
   final totalSize = probe.totalSize;
   final ranges = buildByteRanges(totalSize, _segmentConcurrency);
-  final chunkPaths = [
-    for (var i = 0; i < ranges.length; i++) '$partPath.$i',
-  ];
+  final chunkPaths = [for (var i = 0; i < ranges.length; i++) '$partPath.$i'];
   final segmentBytes = List<int>.filled(ranges.length, 0);
   final resolvedUrl = probe.finalUri.toString();
   var lastEmitMs = 0;

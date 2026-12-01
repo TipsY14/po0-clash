@@ -702,8 +702,7 @@ class _EntriesSection extends ConsumerWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       for (final (index, row) in rows.indexed) ...[
-                        if (index > 0)
-                          const Divider(height: 0.5, indent: 48),
+                        if (index > 0) const Divider(height: 0.5, indent: 48),
                         _EntryRowTile(
                           row: row,
                           onEdit: () => _edit(ref, row: row),
@@ -892,23 +891,24 @@ class _WhitelistIpTag extends StatelessWidget {
   final Po0WhitelistEntry entry;
   final bool isCurrent;
 
+  IconData? _iconOf(int? slot) {
+    if (isCurrent) return Icons.my_location_rounded;
+    if (slot != null) return Icons.push_pin_rounded;
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = context.colorScheme;
     final slot = entry.slot;
+    final currentAlpha = context.glass.isDark ? 0.5 : 0.7;
     final bg = isCurrent
-        ? colorScheme.primaryContainer.withValues(
-            alpha: context.glass.isDark ? 0.5 : 0.7,
-          )
+        ? colorScheme.primaryContainer.withValues(alpha: currentAlpha)
         : colorScheme.surfaceContainerHighest;
     final fg = isCurrent
         ? colorScheme.onPrimaryContainer
         : colorScheme.onSurfaceVariant;
-    final icon = isCurrent
-        ? Icons.my_location_rounded
-        : slot != null
-        ? Icons.push_pin_rounded
-        : null;
+    final icon = _iconOf(slot);
     final tag = DecoratedBox(
       decoration: ShapeDecoration(color: bg, shape: AppShape.small),
       child: Padding(
