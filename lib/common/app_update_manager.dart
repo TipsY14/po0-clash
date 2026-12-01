@@ -311,8 +311,6 @@ class AppUpdateManager extends ChangeNotifier {
     _errorMessage = null;
     _isAppForeground = true;
     _pendingForegroundInstall = false;
-    _title = 'po0-clash';
-    _readySubtitle = '';
     notifyListeners();
   }
 
