@@ -251,7 +251,8 @@ class _OverviewHeader extends ConsumerWidget {
               ),
             ],
           );
-          if (constraints.maxWidth < 560) {
+          final minRowWidth = summary.hasPo0 ? 680.0 : 520.0;
+          if (constraints.maxWidth < minRowWidth) {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [summaryRow, const SizedBox(height: 12), actions],
@@ -301,7 +302,14 @@ class _OverviewMeta extends StatelessWidget {
             children: [
               Text(service, style: style),
               const SizedBox(width: 4),
-              Text(ip, style: monoStyle),
+              Flexible(
+                child: Text(
+                  ip,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: monoStyle,
+                ),
+              ),
             ],
           ),
         );
@@ -317,7 +325,14 @@ class _OverviewMeta extends StatelessWidget {
               color: context.colorScheme.primary,
             ),
             const SizedBox(width: 4),
-            Text(exit, style: monoStyle),
+            Flexible(
+              child: Text(
+                exit,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: monoStyle,
+              ),
+            ),
           ],
         ),
       );
