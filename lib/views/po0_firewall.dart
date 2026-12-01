@@ -643,13 +643,12 @@ class _EntriesSection extends ConsumerWidget {
     );
     final resultMap = <(Po0TokenKind, String), Po0TokenResult>{
       for (final status in statuses)
-        if (status.result case final result?)
-          (
-            status.service == WhitelistService.ggy
-                ? Po0TokenKind.ggy
-                : Po0TokenKind.po0,
-            status.token.value,
-          ): result,
+        (
+          status.service == WhitelistService.ggy
+              ? Po0TokenKind.ggy
+              : Po0TokenKind.po0,
+          status.token.value,
+        ): ?status.result,
     };
     final rows = <_EntryRow>[
       for (final (index, entry) in setting.tokenEntries.indexed)

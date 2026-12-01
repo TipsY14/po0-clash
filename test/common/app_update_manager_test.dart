@@ -220,16 +220,21 @@ void main() {
       required void Function(int received, int total) onProgress,
       CancelToken? cancelToken,
     }) async {
-      cancelToken?.whenCancel.then((_) {
-        if (!gate.isCompleted) {
-          gate.completeError(
-            DioException(
-              requestOptions: RequestOptions(path: apkAsset.downloadUrl),
-              type: DioExceptionType.cancel,
-            ),
-          );
-        }
-      });
+      final whenCancel = cancelToken?.whenCancel;
+      if (whenCancel != null) {
+        unawaited(
+          whenCancel.then((_) {
+            if (!gate.isCompleted) {
+              gate.completeError(
+                DioException(
+                  requestOptions: RequestOptions(path: apkAsset.downloadUrl),
+                  type: DioExceptionType.cancel,
+                ),
+              );
+            }
+          }),
+        );
+      }
       await gate.future;
       return p.join(saveDir, apkAsset.name);
     }

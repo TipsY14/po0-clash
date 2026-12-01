@@ -104,8 +104,6 @@ class AppUpdateManager extends ChangeNotifier {
   String? _errorMessage;
   bool _isAppForeground = true;
   bool _pendingForegroundInstall = false;
-  String _title = 'po0-clash';
-  String _readySubtitle = '';
   CancelToken? _cancelToken;
 
   AppUpdatePhase get phase => _phase;
@@ -151,8 +149,6 @@ class AppUpdateManager extends ChangeNotifier {
 
     _info = info;
     _apkAsset = apkAsset;
-    _title = title;
-    _readySubtitle = readySubtitle;
     _phase = AppUpdatePhase.downloading;
     _received = 0;
     _total = apkAsset.size;
@@ -214,7 +210,7 @@ class AppUpdateManager extends ChangeNotifier {
 
       if (_isAppForeground) {
         await _cancelNotification();
-        return installDownloaded();
+        return await installDownloaded();
       }
       _pendingForegroundInstall = true;
       notifyListeners();
