@@ -756,12 +756,14 @@ func handleSetupConfig(params *SetupParams) string {
 	if err := setupConfig(params); err != nil {
 		return err.Error()
 	}
+	debug.FreeOSMemory()
+	releaseCleanMappings()
 	return ""
 }
 
 func init() {
 	uiVisible.Store(true)
-	adapter.UrlTestHook = func(url string, name string, delay uint16) {
+	adapter.UrlTestHook = func(url string, name string, delay uint16, _ bool) {
 		if !acceptsEvents() || !shouldPublishDelay(delay) {
 			return
 		}

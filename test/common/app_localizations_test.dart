@@ -42,6 +42,21 @@ void main() {
     },
   );
 
+  test('mentions certificate check on badCertificate errors', () {
+    final message = networkErrorMessage(
+      DioException(
+        requestOptions: RequestOptions(path: '/'),
+        type: DioExceptionType.badCertificate,
+      ),
+      appLocalizations,
+    );
+    expect(
+      message,
+      '${appLocalizations.unknownNetworkError} '
+      '(${appLocalizations.checkCertificate})',
+    );
+  });
+
   test('returns null for non-Dio exceptions', () {
     expect(networkErrorMessage(StateError('boom'), appLocalizations), isNull);
   });

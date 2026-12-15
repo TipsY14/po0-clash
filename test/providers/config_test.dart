@@ -25,6 +25,16 @@ void main() {
       expect(value.autoLaunch, false);
       expect(value.closeConnections, true);
       expect(value.isAnimateToPage, true);
+      expect(value.checkCertificate, false);
+    });
+
+    test('safeFromJson defaults omitted checkCertificate to false', () {
+      final decoded = AppSettingProps.safeFromJson(const {'locale': 'en'});
+      expect(decoded.checkCertificate, false);
+      final enabled = AppSettingProps.safeFromJson(const {
+        'checkCertificate': true,
+      });
+      expect(enabled.checkCertificate, true);
     });
 
     test('can update state', () {

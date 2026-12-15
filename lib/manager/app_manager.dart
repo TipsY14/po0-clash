@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/common/permission.dart';
@@ -14,6 +15,10 @@ import 'package:fl_clash/state.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+
+const _idleRetainedEntries = 200;
 
 class AppStateManager extends ConsumerStatefulWidget {
   final Widget child;
@@ -28,7 +33,7 @@ class _AppStateManagerState extends ConsumerState<AppStateManager>
     with WidgetsBindingObserver {
   late final _memory = IdleMemoryTrimmer(
     setCacheLimit: setGpuCacheLimit,
-    clearCaches: clearUiMemoryCaches,
+    clearCaches: _clearIdleCaches,
     releaseCore: () async {
       if (system.isDesktop &&
           ref.read(coreStatusProvider) == CoreStatus.connected) {
@@ -43,6 +48,31 @@ class _AppStateManagerState extends ConsumerState<AppStateManager>
       logLevel: LogLevel.warning,
     ),
   );
+
+  void _clearIdleCaches() {
+    clearUiMemoryCaches();
+    if (!mounted || !system.isDesktop) {
+      return;
+    }
+    final logs = ref.read(logsProvider);
+    if (logs.length > _idleRetainedEntries) {
+      final tail = logs.list.sublist(logs.length - _idleRetainedEntries);
+      ref.read(logsProvider.notifier).value = FixedList(
+        maxLogsLength,
+        list: tail,
+      );
+    }
+    final requests = ref.read(requestsProvider);
+    if (requests.length > _idleRetainedEntries) {
+      final tail = requests.list.sublist(
+        requests.length - _idleRetainedEntries,
+      );
+      ref.read(requestsProvider.notifier).value = FixedList(
+        maxRequestsLength,
+        list: tail,
+      );
+    }
+  }
 
   @override
   void initState() {
@@ -93,9 +123,13 @@ class _AppStateManagerState extends ConsumerState<AppStateManager>
         ref.read(ggyFirewallProvider.notifier).start();
         if (system.isAndroid) {
           unawaited(_applyAndroidChinaPowerPreset());
-          if (!appUpdateManager.isDownloading &&
-              appUpdateManager.downloadedPath == null) {
+        }
+        if (!appUpdateManager.isDownloading &&
+            appUpdateManager.downloadedPath == null) {
+          if (system.isAndroid) {
             unawaited(app?.clearUpdateCache());
+          } else if (Platform.isWindows || Platform.isMacOS) {
+            unawaited(_clearDesktopUpdateCache());
           }
         }
       }
@@ -180,6 +214,13 @@ class _AppStateManagerState extends ConsumerState<AppStateManager>
       ref.read(uiVisibleProvider.notifier).value = visible;
       appUpdateManager.setAppForeground(visible);
     }
+  }
+
+  Future<void> _clearDesktopUpdateCache() async {
+    try {
+      final tempDir = await getTemporaryDirectory();
+      await clearUpdateCacheDir(p.join(tempDir.path, 'updates'));
+    } catch (_) {}
   }
 
   Future<void> _applyAndroidChinaPowerPreset() async {

@@ -7,6 +7,7 @@ import 'package:dio/io.dart';
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
+import 'package:fl_clash/providers/state.dart';
 import 'package:fl_clash/state.dart';
 
 typedef RangeProbeResult = ({Uri finalUri, int totalSize, bool supportsRange});
@@ -23,36 +24,105 @@ class Request {
   }
 
   Request() {
-    dio = Dio(BaseOptions(headers: {'User-Agent': browserUa}));
-    _clashDio = Dio();
-    _clashDio.httpClientAdapter = IOHttpClientAdapter(
+    dio = _buildDioForProxy((_) => 'DIRECT');
+    _clashDio = _buildDioForProxy((uri) {
+      final read = _read;
+      if (read == null) {
+        return 'DIRECT';
+      }
+      return FlClashHttpOverrides.findProxyForReader(read, uri);
+    });
+  }
+
+  Dio _buildDioForProxy(String Function(Uri uri) findProxy) {
+    final instance = Dio(BaseOptions(headers: const {'User-Agent': browserUa}));
+    instance.httpClientAdapter = IOHttpClientAdapter(
       createHttpClient: () {
         final client = HttpClient();
-        client.findProxy = (Uri uri) {
+        client.findProxy = (uri) {
           client.userAgent = globalState.ua;
-          final read = _read;
-          if (read == null) {
-            return 'DIRECT';
-          }
-          return FlClashHttpOverrides.findProxyForReader(read, uri);
+          return findProxy(uri);
         };
+        final read = _read;
+        if (read != null) {
+          client.badCertificateCallback = (cert, host, port) =>
+              FlClashHttpOverrides.allowBadCertificateForReader(
+                read,
+                cert,
+                host,
+                port,
+              );
+        }
         return client;
       },
     );
+    return instance;
   }
 
   Future<Response<Uint8List>> getFileResponseForUrl(String url) async {
+    final trimmed = url.trim();
+    final options = Options(
+      responseType: ResponseType.bytes,
+      sendTimeout: const Duration(seconds: 15),
+      receiveTimeout: const Duration(seconds: 30),
+    );
     try {
-      return await _clashDio.get<Uint8List>(
-        url,
-        options: Options(responseType: ResponseType.bytes),
+      return await _clashDio.get<Uint8List>(trimmed, options: options);
+    } on DioException catch (e) {
+      if (e.type == DioExceptionType.badResponse ||
+          e.type == DioExceptionType.cancel) {
+        commonPrint.log(
+          'getFileResponseForUrl error ${compactError(e)}',
+          logLevel: LogLevel.warning,
+        );
+        rethrow;
+      }
+      final fallback = await _retryProfileFetch(trimmed, options);
+      if (fallback != null) {
+        return fallback;
+      }
+      commonPrint.log(
+        'getFileResponseForUrl error ${compactError(e)}',
+        logLevel: LogLevel.warning,
       );
+      rethrow;
     } catch (e) {
       commonPrint.log(
         'getFileResponseForUrl error ${compactError(e)}',
         logLevel: LogLevel.warning,
       );
       rethrow;
+    }
+  }
+
+  Future<Response<Uint8List>?> _retryProfileFetch(
+    String url,
+    Options options,
+  ) async {
+    final uri = Uri.tryParse(url);
+    if (uri == null) return null;
+    final coreRunning = _read?.call(isStartProvider) ?? false;
+    if (coreRunning) {
+      final directClient = _buildDioForProxy((_) => 'DIRECT');
+      try {
+        return await directClient.get<Uint8List>(url, options: options);
+      } catch (_) {
+        return null;
+      } finally {
+        directClient.close(force: false);
+      }
+    }
+    final systemProxy = resolveExternalSystemProxy(uri);
+    if (systemProxy == 'DIRECT') {
+      return null;
+    }
+    final proxyClient = _buildDioForProxy((_) => systemProxy);
+    try {
+      return await proxyClient.get<Uint8List>(url, options: options);
+    } catch (_) {
+      return null;
+    } finally {
+      proxyClient.close(force: false);
     }
   }
 

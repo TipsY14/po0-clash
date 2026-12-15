@@ -411,4 +411,120 @@ void main() {
       );
     });
   });
+
+  group('desktop asset selection and cleanup', () {
+    const multiPlatformAssets = [
+      ReleaseAsset(
+        name: 'po0-clash-6.4.8-android-arm64-v8a.apk',
+        downloadUrl: 'https://example.com/android.apk',
+        size: 100,
+      ),
+      ReleaseAsset(
+        name: 'po0-clash-6.4.8-android-sha256.txt',
+        downloadUrl: 'https://example.com/android-sha256.txt',
+        size: 50,
+      ),
+      ReleaseAsset(
+        name: 'po0-clash-6.4.8-windows-amd64.zip',
+        downloadUrl: 'https://example.com/windows.zip',
+        size: 120,
+      ),
+      ReleaseAsset(
+        name: 'po0-clash-6.4.8-windows-amd64-setup.exe',
+        downloadUrl: 'https://example.com/windows-setup.exe',
+        size: 110,
+      ),
+      ReleaseAsset(
+        name: 'po0-clash-6.4.8-windows-amd64-sha256.txt',
+        downloadUrl: 'https://example.com/windows-sha256.txt',
+        size: 50,
+      ),
+      ReleaseAsset(
+        name: 'po0-clash-6.4.8-macos-arm64.dmg',
+        downloadUrl: 'https://example.com/macos-arm64.dmg',
+        size: 130,
+      ),
+      ReleaseAsset(
+        name: 'po0-clash-6.4.8-macos-arm64-sha256.txt',
+        downloadUrl: 'https://example.com/macos-arm64-sha256.txt',
+        size: 50,
+      ),
+    ];
+
+    test('selects windows setup exe and matching checksum manifest', () {
+      final info = AppUpdateInfo.fromReleaseJson(
+        const <String, dynamic>{
+          'tag_name': 'v6.4.8',
+          'assets': [
+            {
+              'name': 'po0-clash-6.4.8-android-sha256.txt',
+              'browser_download_url': 'https://example.com/android-sha256.txt',
+              'size': 50,
+            },
+            {
+              'name': 'po0-clash-6.4.8-windows-amd64.zip',
+              'browser_download_url': 'https://example.com/windows.zip',
+              'size': 120,
+            },
+            {
+              'name': 'po0-clash-6.4.8-windows-amd64-setup.exe',
+              'browser_download_url': 'https://example.com/windows-setup.exe',
+              'size': 110,
+            },
+            {
+              'name': 'po0-clash-6.4.8-windows-amd64-sha256.txt',
+              'browser_download_url': 'https://example.com/windows-sha256.txt',
+              'size': 50,
+            },
+          ],
+        },
+        operatingSystem: 'windows',
+        arch: 'amd64',
+      );
+      expect(info.apkAsset?.name, 'po0-clash-6.4.8-windows-amd64-setup.exe');
+      expect(
+        info.sha256Asset?.name,
+        'po0-clash-6.4.8-windows-amd64-sha256.txt',
+      );
+    });
+
+    test('selects macos arm64 dmg and matching checksum manifest', () {
+      final dmg = selectUpdateAssetForPlatform(
+        multiPlatformAssets,
+        operatingSystem: 'macos',
+        arch: 'arm64',
+      );
+      expect(dmg?.name, 'po0-clash-6.4.8-macos-arm64.dmg');
+      expect(
+        findSha256Asset(multiPlatformAssets, dmg!.name)?.name,
+        'po0-clash-6.4.8-macos-arm64-sha256.txt',
+      );
+    });
+
+    test(
+      'clearUpdateCacheDir removes stale installer and part files',
+      () async {
+      final tempDir = await Directory.systemTemp.createTemp('upd_clean_');
+      addTearDown(() async {
+        if (tempDir.existsSync()) {
+          await tempDir.delete(recursive: true);
+        }
+      });
+      final staleExe = File(p.join(tempDir.path, 'old-setup.exe'))
+        ..writeAsStringSync('x');
+      final staleDmg = File(p.join(tempDir.path, 'old.dmg'))
+        ..writeAsStringSync('y');
+      final stalePart = File(p.join(tempDir.path, 'file.part.0'))
+        ..writeAsStringSync('z');
+      final keepFile = File(p.join(tempDir.path, 'notes.txt'))
+        ..writeAsStringSync('keep');
+
+      await clearUpdateCacheDir(tempDir.path);
+
+      expect(staleExe.existsSync(), isFalse);
+      expect(staleDmg.existsSync(), isFalse);
+      expect(stalePart.existsSync(), isFalse);
+      expect(keepFile.existsSync(), isTrue);
+    });
+  });
 }

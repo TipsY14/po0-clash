@@ -137,9 +137,17 @@ class CommonAction extends _$CommonAction {
         data['tag_name'] as String,
         data['body'] as String?,
       );
-      if (system.isAndroid) {
-        final abis = await app?.getSupportedAbis() ?? const <String>[];
-        final info = AppUpdateInfo.fromReleaseJson(data, supportedAbis: abis);
+      if (system.isAndroid || system.isWindows || system.isMacOS) {
+        final abis = system.isAndroid
+            ? await app?.getSupportedAbis() ?? const <String>[]
+            : const <String>[];
+        final desktopArch = system.isAndroid ? null : detectDesktopArch();
+        final info = AppUpdateInfo.fromReleaseJson(
+          data,
+          supportedAbis: abis,
+          operatingSystem: Platform.operatingSystem,
+          arch: desktopArch,
+        );
         final apkAsset = info.apkAsset;
         if (apkAsset != null) {
           final res = await dialogs.showCommonDialog<bool>(

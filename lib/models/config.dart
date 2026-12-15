@@ -28,7 +28,10 @@ const defaultBypassDomain = [
   '192.168.*',
 ];
 
-const defaultAppSettingProps = AppSettingProps(locale: 'zh_CN');
+const defaultAppSettingProps = AppSettingProps(
+  locale: 'zh_CN',
+  checkCertificate: false,
+);
 const defaultVpnProps = VpnProps();
 const defaultAuthenticationProps = AuthenticationProps();
 const defaultNetworkProps = NetworkProps(systemProxy: false);
@@ -71,9 +74,12 @@ abstract class AppSettingProps with _$AppSettingProps {
     if (json == null) {
       return defaultAppSettingProps;
     }
+    final normalized = json.containsKey('checkCertificate')
+        ? json
+        : <String, Object?>{...json, 'checkCertificate': false};
     return decodeOrRestoreDefault(
       'app settings',
-      () => AppSettingProps.fromJson(json),
+      () => AppSettingProps.fromJson(normalized),
       () => defaultAppSettingProps,
     );
   }

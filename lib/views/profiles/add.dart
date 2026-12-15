@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/pages/scan.dart';
 import 'package:fl_clash/providers/action.dart';
+import 'package:fl_clash/providers/config.dart';
 import 'package:fl_clash/providers/node_profile.dart';
 import 'package:fl_clash/state.dart';
 import 'package:fl_clash/widgets/widgets.dart';
@@ -56,7 +57,7 @@ class AddProfileView extends ConsumerWidget {
       ),
     );
     if (url != null) {
-      unawaited(profilesAction.addProfileFormURL(url));
+      unawaited(profilesAction.addProfileFormURL(url.trim()));
     }
   }
 
@@ -73,6 +74,9 @@ class AddProfileView extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final appLocalizations = context.appLocalizations;
+    final checkCertificate = ref.watch(
+      appSettingProvider.select((state) => state.checkCertificate),
+    );
     return ListView(
       children: [
         ListItem(
@@ -99,6 +103,17 @@ class AddProfileView extends ConsumerWidget {
           subtitle: Text(appLocalizations.shareLinksDesc),
           onTap: () => _toImportShareLinks(ref),
         ),
+        const Divider(height: 1),
+        ListItem.toggle(
+          title: Text(appLocalizations.checkCertificate),
+          subtitle: Text(appLocalizations.checkCertificateDesc),
+          value: checkCertificate,
+          onChanged: (value) {
+            ref
+                .read(appSettingProvider.notifier)
+                .update((state) => state.copyWith(checkCertificate: value));
+          },
+        ),
       ],
     );
   }
@@ -115,7 +130,7 @@ class _URLFormDialogState extends State<URLFormDialog> {
   final _urlController = TextEditingController();
 
   Future<void> _handleAddProfileFormURL() async {
-    final url = _urlController.value.text;
+    final url = _urlController.value.text.trim();
     if (url.isEmpty) return;
     Navigator.of(context).pop<String>(url);
   }

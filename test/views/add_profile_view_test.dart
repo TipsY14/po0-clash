@@ -1,5 +1,6 @@
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/providers/app.dart';
+import 'package:fl_clash/providers/config.dart';
 import 'package:fl_clash/state.dart';
 import 'package:fl_clash/views/profiles/add.dart';
 import 'package:material_ui/material_ui.dart';
@@ -47,6 +48,12 @@ void main() {
     expect(find.text(l10n.file), findsOne);
     expect(find.text(l10n.url), findsOne);
     expect(find.text(l10n.shareLinks), findsOne);
+    expect(find.text(l10n.checkCertificate), findsOne);
+    expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+
+    await tester.tap(find.byType(Switch));
+    await tester.pumpAndSettle();
+    expect(container.read(appSettingProvider).checkCertificate, isTrue);
     expect(tester.takeException(), null);
   });
 

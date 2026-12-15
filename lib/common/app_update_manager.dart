@@ -5,6 +5,8 @@ import 'package:dio/dio.dart';
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/plugins/app.dart';
 import 'package:flutter/foundation.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 
 enum AppUpdatePhase {
   idle,
@@ -63,17 +65,44 @@ class AppUpdateManager extends ChangeNotifier {
            cancelNotification ?? (() => _defaultCancelNotification()),
        _downloadApk = downloadApk ?? downloadAndVerifyApk;
 
-  static Future<String?> _defaultGetCacheDir() async =>
-      await app?.getUpdateCacheDir();
+  static Future<String?> _defaultGetCacheDir() async {
+    if (Platform.isAndroid) {
+      return await app?.getUpdateCacheDir();
+    }
+    if (Platform.isWindows || Platform.isMacOS) {
+      final dir = await getTemporaryDirectory();
+      return p.join(dir.path, 'updates');
+    }
+    return null;
+  }
 
-  static Future<bool> _defaultCanInstall() async =>
-      await app?.canRequestPackageInstalls() ?? false;
+  static Future<bool> _defaultCanInstall() async {
+    if (Platform.isAndroid) {
+      return await app?.canRequestPackageInstalls() ?? false;
+    }
+    return Platform.isWindows || Platform.isMacOS;
+  }
 
   static Future<bool> _defaultOpenSettings() async =>
       await app?.openInstallPermissionSettings() ?? false;
 
-  static Future<bool> _defaultInstallApk(String path) async =>
-      await app?.installApk(path) ?? false;
+  static Future<bool> _defaultInstallApk(String path) async {
+    if (Platform.isAndroid) {
+      return await app?.installApk(path) ?? false;
+    }
+    if (Platform.isWindows) {
+      await Process.start(path, const [], mode: ProcessStartMode.detached);
+      return true;
+    }
+    if (Platform.isMacOS) {
+      try {
+        await Process.run('xattr', ['-dr', 'com.apple.quarantine', path]);
+      } catch (_) {}
+      await Process.start('open', [path], mode: ProcessStartMode.detached);
+      return true;
+    }
+    return false;
+  }
 
   static Future<bool> _defaultShowNotification({
     required String title,

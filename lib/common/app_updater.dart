@@ -47,6 +47,8 @@ class AppUpdateInfo {
   factory AppUpdateInfo.fromReleaseJson(
     Map<String, dynamic> json, {
     List<String> supportedAbis = const [],
+    String? operatingSystem,
+    String? arch,
   }) {
     final tagName = json['tag_name'] as String? ?? '';
     final rawAssets = json['assets'];
@@ -56,7 +58,12 @@ class AppUpdateInfo {
           if (item is Map)
             ReleaseAsset.fromJson(Map<String, dynamic>.from(item)),
     ];
-    final apkAsset = selectAndroidApkAsset(assets, supportedAbis);
+    final apkAsset = selectUpdateAssetForPlatform(
+      assets,
+      operatingSystem: operatingSystem ?? 'android',
+      supportedAbis: supportedAbis,
+      arch: arch,
+    );
     final sha256Asset = apkAsset != null
         ? findSha256Asset(assets, apkAsset.name)
         : null;
@@ -136,20 +143,113 @@ ReleaseAsset? selectAndroidApkAsset(
   return null;
 }
 
-ReleaseAsset? findSha256Asset(List<ReleaseAsset> assets, String apkName) {
-  final lowerApk = apkName.toLowerCase();
+ReleaseAsset? selectWindowsInstallerAsset(
+  List<ReleaseAsset> assets, {
+  String arch = 'amd64',
+}) {
+  final exes = assets
+      .where(
+        (asset) =>
+            asset.name.toLowerCase().endsWith('.exe') &&
+            asset.downloadUrl.isNotEmpty,
+      )
+      .toList();
+  if (exes.isEmpty) return null;
+  final targetArch = arch.toLowerCase();
+  for (final exe in exes) {
+    final lower = exe.name.toLowerCase();
+    if (_matchesAbiToken(lower, targetArch) && lower.contains('setup')) {
+      return exe;
+    }
+  }
+  for (final exe in exes) {
+    if (_matchesAbiToken(exe.name.toLowerCase(), targetArch)) {
+      return exe;
+    }
+  }
+  for (final exe in exes) {
+    if (exe.name.toLowerCase().contains('setup')) {
+      return exe;
+    }
+  }
+  return exes.first;
+}
+
+ReleaseAsset? selectMacosDmgAsset(
+  List<ReleaseAsset> assets, {
+  String arch = 'arm64',
+}) {
+  final dmgs = assets
+      .where(
+        (asset) =>
+            asset.name.toLowerCase().endsWith('.dmg') &&
+            asset.downloadUrl.isNotEmpty,
+      )
+      .toList();
+  if (dmgs.isEmpty) return null;
+  final targetArch = arch.toLowerCase();
+  for (final dmg in dmgs) {
+    if (_matchesAbiToken(dmg.name.toLowerCase(), targetArch)) {
+      return dmg;
+    }
+  }
+  for (final dmg in dmgs) {
+    if (dmg.name.toLowerCase().contains('universal')) {
+      return dmg;
+    }
+  }
+  return dmgs.first;
+}
+
+ReleaseAsset? selectUpdateAssetForPlatform(
+  List<ReleaseAsset> assets, {
+  required String operatingSystem,
+  List<String> supportedAbis = const [],
+  String? arch,
+}) {
+  return switch (operatingSystem.toLowerCase()) {
+    'android' => selectAndroidApkAsset(assets, supportedAbis),
+    'windows' => selectWindowsInstallerAsset(assets, arch: arch ?? 'amd64'),
+    'macos' => selectMacosDmgAsset(assets, arch: arch ?? 'arm64'),
+    _ => null,
+  };
+}
+
+String detectDesktopArch() {
+  if (Platform.isWindows) {
+    final pa = Platform.environment['PROCESSOR_ARCHITECTURE'] ?? '';
+    return pa.toUpperCase() == 'ARM64' ? 'arm64' : 'amd64';
+  }
+  final version = Platform.version.toLowerCase();
+  if (version.contains('arm64') || version.contains('aarch64')) {
+    return 'arm64';
+  }
+  try {
+    final machine = Process.runSync('uname', ['-m']).stdout.toString().trim();
+    if (machine == 'arm64' || machine == 'aarch64') {
+      return 'arm64';
+    }
+  } catch (_) {}
+  return 'amd64';
+}
+
+ReleaseAsset? findSha256Asset(List<ReleaseAsset> assets, String assetName) {
+  final lowerAsset = assetName.toLowerCase();
   for (final asset in assets) {
     final lower = asset.name.toLowerCase();
-    if (lower == '$lowerApk.sha256' || lower == '$lowerApk-sha256.txt') {
+    if (lower == '$lowerAsset.sha256' || lower == '$lowerAsset-sha256.txt') {
       return asset;
     }
   }
-  for (final asset in assets) {
-    final lower = asset.name.toLowerCase();
-    if (lower.contains('android') &&
-        lower.contains('sha256') &&
-        lower.endsWith('.txt')) {
-      return asset;
+  final platformTokens = _checksumTokensForAsset(lowerAsset);
+  if (platformTokens.isNotEmpty) {
+    for (final asset in assets) {
+      final lower = asset.name.toLowerCase();
+      if (lower.contains('sha256') &&
+          lower.endsWith('.txt') &&
+          platformTokens.every(lower.contains)) {
+        return asset;
+      }
     }
   }
   for (final asset in assets) {
@@ -159,6 +259,25 @@ ReleaseAsset? findSha256Asset(List<ReleaseAsset> assets, String apkName) {
     }
   }
   return null;
+}
+
+List<String> _checksumTokensForAsset(String lowerAsset) {
+  if (lowerAsset.endsWith('.apk')) {
+    return const ['android'];
+  }
+  if (lowerAsset.endsWith('.exe') || lowerAsset.endsWith('.zip')) {
+    return const ['windows'];
+  }
+  if (lowerAsset.endsWith('.dmg')) {
+    if (lowerAsset.contains('arm64')) {
+      return const ['macos', 'arm64'];
+    }
+    if (lowerAsset.contains('amd64')) {
+      return const ['macos', 'amd64'];
+    }
+    return const ['macos'];
+  }
+  return const [];
 }
 
 final _sha256LinePattern = RegExp(
@@ -312,6 +431,25 @@ typedef ApkDownloadFn =
 typedef UpdateTextFetchFn =
     Future<String?> Function(String url, {CancelToken? cancelToken});
 
+bool _isUpdateCacheFile(String lowerName) =>
+    lowerName.endsWith('.apk') ||
+    lowerName.endsWith('.exe') ||
+    lowerName.endsWith('.dmg') ||
+    lowerName.contains('.part');
+
+Future<void> clearUpdateCacheDir(String saveDir) async {
+  final dir = Directory(saveDir);
+  if (!dir.existsSync()) return;
+  await for (final entity in dir.list(followLinks: false)) {
+    if (entity is File &&
+        _isUpdateCacheFile(p.basename(entity.path).toLowerCase())) {
+      try {
+        await entity.delete();
+      } catch (_) {}
+    }
+  }
+}
+
 Future<String> downloadAndVerifyApk({
   required AppUpdateInfo info,
   required ReleaseAsset apkAsset,
@@ -331,7 +469,7 @@ Future<String> downloadAndVerifyApk({
   await for (final entity in dir.list(followLinks: false)) {
     if (entity is File && entity.path != targetPath) {
       final lower = p.basename(entity.path).toLowerCase();
-      if (lower.endsWith('.apk') || lower.contains('.part')) {
+      if (_isUpdateCacheFile(lower)) {
         try {
           await entity.delete();
         } catch (_) {}
