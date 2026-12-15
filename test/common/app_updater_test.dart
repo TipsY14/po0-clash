@@ -501,9 +501,7 @@ void main() {
       );
     });
 
-    test(
-      'clearUpdateCacheDir removes stale installer and part files',
-      () async {
+    test('clearUpdateCacheDir removes stale files', () async {
       final tempDir = await Directory.systemTemp.createTemp('upd_clean_');
       addTearDown(() async {
         if (tempDir.existsSync()) {
