@@ -904,14 +904,18 @@ void main() {
       () async {
         final yaml = await profileYaml(const Po0FirewallProps(enable: true));
         expect(yaml, contains('po0-direct'));
-        expect(yaml, contains(po0FirewallDirectCidr));
+        for (final cidr in po0FirewallDirectCidrs) {
+          expect(yaml, contains(cidr));
+        }
       },
     );
 
     test('a disabled whitelist injects neither', () async {
       final yaml = await profileYaml(const Po0FirewallProps(enable: false));
       expect(yaml, isNot(contains('po0-direct')));
-      expect(yaml, isNot(contains(po0FirewallDirectCidr)));
+      for (final cidr in po0FirewallDirectCidrs) {
+        expect(yaml, isNot(contains(cidr)));
+      }
     });
   });
 }

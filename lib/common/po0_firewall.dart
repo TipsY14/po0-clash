@@ -7,11 +7,13 @@ import 'package:fl_clash/common/constant.dart';
 import 'package:fl_clash/common/string.dart';
 import 'package:fl_clash/models/po0_firewall.dart';
 
-const po0FirewallApiHost = '124.221.69.228';
+const po0FirewallApiHosts = ['43.142.1.200', '124.221.69.228'];
+
+const po0FirewallDirectCidrs = ['43.142.1.200/32', '124.221.69.228/32'];
+
+const po0FirewallApiHost = '43.142.1.200';
 
 const po0FirewallDirectCidr = '$po0FirewallApiHost/32';
-
-const _po0FirewallApiBase = 'https://$po0FirewallApiHost/api/firewall';
 
 const _po0TokenPrefix = 'pgnfw_';
 
@@ -118,9 +120,17 @@ String po0ListenerRoute(Po0DirectEndpoint endpoint) {
   return 'PROXY $username:$password@$localhost:$port';
 }
 
-/// po0's address is also kept out of TUN (ADR 0001), so only it falls back.
-String po0FindProxy(Uri uri, String route) {
-  if (route == 'DIRECT' || uri.host != po0FirewallApiHost) {
+/// Windows TUN captures plain sockets to po0 because it keeps the full
+/// default route; other modes exclude po0's addresses and may fall back.
+bool shouldAllowPo0DirectFallback({
+  required bool isWindows,
+  required bool tunEnable,
+}) => !(isWindows && tunEnable);
+
+String po0FindProxy(Uri uri, String route, {bool allowPo0Fallback = true}) {
+  if (route == 'DIRECT' ||
+      !allowPo0Fallback ||
+      !po0FirewallApiHosts.contains(uri.host)) {
     return route;
   }
   return '$route; DIRECT';
@@ -260,6 +270,17 @@ List<String> excludeIpv4Route(List<String> routes, String excluded) {
   return result;
 }
 
+List<String> excludeIpv4Routes(
+  List<String> routes,
+  Iterable<String> excluded,
+) {
+  var result = routes;
+  for (final cidr in excluded) {
+    result = excludeIpv4Route(result, cidr);
+  }
+  return result;
+}
+
 class Po0HttpResponse {
   final int statusCode;
   final String body;
@@ -313,28 +334,37 @@ emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
 /// runs, so the route then names the core's DIRECT-only listener. The pooled
 /// socket outlives a network switch, so it is dropped on failure and on change.
 class Po0DirectTransport {
-  Po0DirectTransport({Future<String> Function()? route})
-    : _route = route ?? _direct;
+  Po0DirectTransport({
+    Future<String> Function()? route,
+    bool Function()? allowPo0Fallback,
+  }) : _route = route ?? _direct,
+       _allowPo0Fallback = allowPo0Fallback ?? _alwaysAllowFallback;
 
   static Future<String> _direct() async => 'DIRECT';
+  static bool _alwaysAllowFallback() => true;
 
   final Future<String> Function() _route;
+  final bool Function() _allowPo0Fallback;
   HttpClient? _client;
   String? _clientRoute;
+  bool? _clientAllowFallback;
 
-  HttpClient _clientFor(String route) {
-    if (route != _clientRoute) {
+  HttpClient _clientFor(String route, bool allowFallback) {
+    if (route != _clientRoute || allowFallback != _clientAllowFallback) {
       reset();
       _clientRoute = route;
+      _clientAllowFallback = allowFallback;
     }
     return _client ??= HttpClient(context: po0SecurityContext)
-      ..findProxy = ((uri) => po0FindProxy(uri, route))
+      ..findProxy = (uri) {
+        return po0FindProxy(uri, route, allowPo0Fallback: allowFallback);
+      }
       ..connectionTimeout = const Duration(seconds: 5)
       ..idleTimeout = const Duration(seconds: 30);
   }
 
   Future<Po0HttpResponse> send(String method, Uri uri) async {
-    final client = _clientFor(await _route());
+    final client = _clientFor(await _route(), _allowPo0Fallback());
     try {
       final request = await client.openUrl(method, uri);
       request.headers.contentType = ContentType.json;
@@ -363,18 +393,25 @@ class Po0FirewallClient {
   final Duration requestTimeout;
   final Duration pollTimeout;
   final int maxAttempts;
+  int _endpointIndex = 0;
 
   Po0FirewallClient({
     Po0HttpSend? send,
     void Function()? resetConnections,
     Future<String> Function()? route,
+    bool Function()? allowPo0Fallback,
     this.retryDelay = const Duration(milliseconds: 1500),
     this.requestTimeout = const Duration(seconds: 20),
     this.pollTimeout = const Duration(seconds: 5),
     this.maxAttempts = 3,
   }) : _customSend = send,
        _customReset = resetConnections,
-       _transport = send == null ? Po0DirectTransport(route: route) : null;
+       _transport = send == null
+           ? Po0DirectTransport(
+               route: route,
+               allowPo0Fallback: allowPo0Fallback,
+             )
+           : null;
 
   Future<Po0HttpResponse> _send(String method, Uri uri) =>
       (_customSend ?? _transport!.send)(method, uri);
@@ -382,27 +419,78 @@ class Po0FirewallClient {
   void resetConnections() => (_customReset ?? _transport?.reset)?.call();
 
   Future<Po0TokenResult> whitelist(Po0Token token) => switch (token.kind) {
-    Po0TokenKind.po0 => _call(token, 'POST', _po0Uri(token, '/add')),
+    Po0TokenKind.po0 => _callPo0(token, 'POST', action: '/add'),
     Po0TokenKind.ggy => _call(token, 'GET', Uri.parse(token.value)),
   };
 
   /// Read-only: the add endpoint would claim a FIFO slot and evict the oldest
   /// entry whenever the current exit is not listed yet.
-  Future<Po0TokenResult> query(Po0Token token) =>
-      _call(token, 'GET', _queryUri(token));
-
-  Future<Po0TokenResult> poll(Po0Token token) =>
-      _call(token, 'GET', _queryUri(token), attempts: 1, timeout: pollTimeout);
-
-  /// ggy has no read-only form: its link adds the caller's /24 on every GET.
-  Uri _queryUri(Po0Token token) => switch (token.kind) {
-    Po0TokenKind.po0 => _po0Uri(token),
-    Po0TokenKind.ggy => Uri.parse(token.value),
+  Future<Po0TokenResult> query(Po0Token token) => switch (token.kind) {
+    Po0TokenKind.po0 => _callPo0(token, 'GET'),
+    Po0TokenKind.ggy => _call(token, 'GET', Uri.parse(token.value)),
   };
 
-  Uri _po0Uri(Po0Token token, [String action = '']) {
+  /// ggy has no read-only form: its link adds the caller's /24 on every GET.
+  Future<Po0TokenResult> poll(Po0Token token) => switch (token.kind) {
+    Po0TokenKind.po0 => _callPo0(
+      token,
+      'GET',
+      attempts: po0FirewallApiHosts.length,
+      timeout: pollTimeout,
+    ),
+    Po0TokenKind.ggy => _call(
+      token,
+      'GET',
+      Uri.parse(token.value),
+      attempts: 1,
+      timeout: pollTimeout,
+    ),
+  };
+
+  Uri _po0UriOn(String host, Po0Token token, [String action = '']) {
     final encoded = Uri.encodeComponent(token.value);
-    return Uri.parse('$_po0FirewallApiBase/$encoded$action');
+    return Uri.parse('https://$host/api/firewall/$encoded$action');
+  }
+
+  Future<Po0TokenResult> _callPo0(
+    Po0Token token,
+    String method, {
+    String action = '',
+    int? attempts,
+    Duration? timeout,
+  }) async {
+    final start = _endpointIndex % po0FirewallApiHosts.length;
+    final limit = attempts ?? maxAttempts;
+    Object? lastError;
+    for (var attempt = 0; attempt < limit; attempt++) {
+      if (attempt > 0) {
+        await Future.delayed(retryDelay * attempt);
+      }
+      final idx = (start + attempt) % po0FirewallApiHosts.length;
+      final uri = _po0UriOn(po0FirewallApiHosts[idx], token, action);
+      try {
+        final response = await _send(
+          method,
+          uri,
+        ).timeout(timeout ?? requestTimeout);
+        if (_isTransient(response)) {
+          lastError = 'HTTP ${response.statusCode}';
+          continue;
+        }
+        _endpointIndex = idx;
+        return _parse(token, response);
+      } on TimeoutException catch (error) {
+        lastError = error;
+        resetConnections();
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    return Po0TokenResult(
+      label: token.label,
+      type: Po0ResultType.error,
+      message: _redact('$lastError', token),
+    );
   }
 
   Future<Po0TokenResult> _call(

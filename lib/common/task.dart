@@ -265,6 +265,7 @@ Future<({String yaml, String md5})> _makeRealProfileTask(
       'nameserver-policy': nameserverPolicy,
     };
   }
+  _fillMissingDnsResolvers(rawConfig['dns'] as Map<String, dynamic>);
   if (appendSystemDns) {
     final List<String> nameserver = List<String>.from(
       rawConfig['dns']['nameserver'] ?? [],
@@ -337,6 +338,18 @@ Future<({String yaml, String md5})> _makeRealProfileTask(
   }
   final yaml = await _encodeYaml(Map<String, dynamic>.from(rawConfig));
   return (yaml: yaml, md5: yaml.toMd5());
+}
+
+void _fillMissingDnsResolvers(Map<String, dynamic> dns) {
+  bool isMissing(Object? value) =>
+      value == null || (value is List && value.isEmpty);
+  if (!isMissing(dns['nameserver'])) {
+    return;
+  }
+  dns['nameserver'] = List<String>.from(defaultDns.nameserver);
+  if (isMissing(dns['default-nameserver'])) {
+    dns['default-nameserver'] = List<String>.from(defaultDns.defaultNameserver);
+  }
 }
 
 const _androidHealthCheckFloorSeconds = 900;

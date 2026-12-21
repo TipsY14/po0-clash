@@ -179,12 +179,27 @@ void main() {
       expect(po0ListenerRoute(_endpoint), 'PROXY u:p@127.0.0.1:40123');
     });
 
-    test('only po0 falls back to a plain socket', () {
+    test('only po0 falls back to a plain socket when allowed', () {
       const route = 'PROXY u:p@127.0.0.1:40123';
-      final po0 = Uri.parse('https://124.221.69.228/api/firewall/pgnfw_a');
-      expect(po0FindProxy(po0, route), '$route; DIRECT');
+      for (final host in po0FirewallApiHosts) {
+        final uri = Uri.parse('https://$host/api/firewall/pgnfw_a');
+        expect(po0FindProxy(uri, route), '$route; DIRECT');
+        expect(po0FindProxy(uri, route, allowPo0Fallback: false), route);
+        expect(po0FindProxy(uri, 'DIRECT'), 'DIRECT');
+      }
       expect(po0FindProxy(Uri.parse(_ggyLink.value), route), route);
-      expect(po0FindProxy(po0, 'DIRECT'), 'DIRECT');
+      expect(
+        shouldAllowPo0DirectFallback(isWindows: true, tunEnable: true),
+        isFalse,
+      );
+      expect(
+        shouldAllowPo0DirectFallback(isWindows: true, tunEnable: false),
+        isTrue,
+      );
+      expect(
+        shouldAllowPo0DirectFallback(isWindows: false, tunEnable: true),
+        isTrue,
+      );
     });
 
     test('opens one free loopback port for the whole session', () async {
@@ -219,12 +234,14 @@ void main() {
   });
 
   group('excludeIpv4Route', () {
+    const legacyCidr = '124.221.69.228/32';
+
     test('carves a single address out of the default route', () {
-      final routes = excludeIpv4Route(['0.0.0.0/0'], po0FirewallDirectCidr);
+      final routes = excludeIpv4Route(['0.0.0.0/0'], legacyCidr);
       expect(routes, hasLength(32));
       expect(routes, contains('128.0.0.0/1'));
       expect(routes, contains('124.221.69.229/32'));
-      expect(routes, isNot(contains('124.221.69.228/32')));
+      expect(routes, isNot(contains(legacyCidr)));
       final covered = routes
           .map((route) => int.parse(route.split('/')[1]))
           .fold<double>(0, (sum, prefix) => sum + 1 / (1 << prefix));
@@ -237,8 +254,8 @@ void main() {
           '10.0.0.0/8',
           '::/0',
           'bogus',
-          '124.221.69.228/32',
-        ], po0FirewallDirectCidr),
+          legacyCidr,
+        ], legacyCidr),
         ['10.0.0.0/8', '::/0', 'bogus'],
       );
     });
@@ -246,12 +263,26 @@ void main() {
     test('splits a bypass-private block that covers the address', () {
       final routes = excludeIpv4Route(
         defaultBypassPrivateRouteAddress,
-        po0FirewallDirectCidr,
+        legacyCidr,
       );
       expect(routes, isNot(contains('124.0.0.0/7')));
       expect(routes, contains('125.0.0.0/8'));
       expect(routes, contains('126.0.0.0/8'));
       expect(routes.length, defaultBypassPrivateRouteAddress.length + 24);
+    });
+
+    test('carves all configured po0 API addresses out of default route', () {
+      final routes = excludeIpv4Routes(['0.0.0.0/0'], po0FirewallDirectCidrs);
+      for (final cidr in po0FirewallDirectCidrs) {
+        expect(routes, isNot(contains(cidr)));
+      }
+      final covered = routes
+          .map((route) => int.parse(route.split('/')[1]))
+          .fold<double>(0, (sum, prefix) => sum + 1 / (1 << prefix));
+      expect(
+        covered,
+        closeTo(1 - po0FirewallDirectCidrs.length / (1 << 32), 1e-12),
+      );
     });
   });
 
@@ -263,7 +294,7 @@ void main() {
       expect(api.calls.single.method, 'POST');
       expect(
         api.calls.single.uri.toString(),
-        'https://124.221.69.228/api/firewall/pgnfw_a/add',
+        'https://43.142.1.200/api/firewall/pgnfw_a/add',
       );
       expect(result.type, Po0ResultType.applied);
       expect(result.currentIp, '45.82.120.0/24');
@@ -348,11 +379,23 @@ void main() {
       expect(api.calls, hasLength(1));
     });
 
-    test('a poll reads once and leaves retrying to the next poll', () async {
+    test('a poll falls back across po0 endpoints and remembers it', () async {
       final api = _FakeApi([const Po0HttpResponse(400, 'Error'), _ok()]);
+      final client = _client(api);
+      final result = await client.poll(_token);
+      expect(result.type, Po0ResultType.applied);
+      expect(api.calls.map((c) => c.uri.host), po0FirewallApiHosts);
+
+      final followUp = await client.poll(_token);
+      expect(followUp.type, Po0ResultType.applied);
+      expect(api.calls.last.uri.host, po0FirewallApiHosts[1]);
+    });
+
+    test('a poll stops after trying every po0 endpoint once', () async {
+      final api = _FakeApi([const Po0HttpResponse(400, 'Error')]);
       final result = await _client(api).poll(_token);
-      expect(api.calls.single.method, 'GET');
       expect(result.type, Po0ResultType.error);
+      expect(api.calls, hasLength(po0FirewallApiHosts.length));
     });
 
     test('a timed-out request drops the pooled connection', () async {
@@ -360,11 +403,12 @@ void main() {
       final client = Po0FirewallClient(
         send: (_, _) => Completer<Po0HttpResponse>().future,
         resetConnections: () => resets++,
+        retryDelay: Duration.zero,
         pollTimeout: const Duration(milliseconds: 10),
       );
       final result = await client.poll(_token);
       expect(result.type, Po0ResultType.error);
-      expect(resets, 1);
+      expect(resets, po0FirewallApiHosts.length);
     });
 
     test('an exit already pinned on the server counts as listed', () async {
@@ -477,9 +521,10 @@ void main() {
       return loadYaml(result.yaml) as YamlMap;
     }
 
-    test('routes the API DIRECT without splitting TUN default route', () async {
-      final config = await build(const [po0FirewallDirectCidr]);
+    test('routes APIs DIRECT without splitting TUN default route', () async {
+      final config = await build(po0FirewallDirectCidrs);
       expect(config['rules'], [
+        'IP-CIDR,43.142.1.200/32,DIRECT,no-resolve',
         'IP-CIDR,124.221.69.228/32,DIRECT,no-resolve',
         'MATCH,Proxy',
       ]);

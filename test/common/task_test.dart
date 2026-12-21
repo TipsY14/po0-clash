@@ -469,6 +469,42 @@ void main() {
     );
   });
 
+  test('makeRealProfileTask fills missing DNS resolvers', () async {
+    Future<YamlMap> run(Map<String, dynamic> dns) async {
+      final rawConfig = await decodeJSONTask<Map<String, dynamic>>(
+        await encodeJSONTask({'dns': dns}),
+      );
+      final result = await makeRealProfileTask(
+        MakeRealProfileState(
+          profilesPath: '/profiles',
+          profileId: 14,
+          rawConfig: rawConfig,
+          realPatchConfig: const PatchClashConfig(),
+          overrideDns: false,
+          appendSystemDns: false,
+          proxyGroups: const [],
+          rules: const [],
+          addedRules: const [],
+          defaultUA: 'FlClash-Test',
+        ),
+      );
+      return loadYaml(result.yaml) as YamlMap;
+    }
+
+    final omitted = await run({
+      'enable': true,
+      'nameserver-policy': {'+.example.com': '1.1.1.1'},
+    });
+    expect(omitted['dns']['nameserver'], defaultDns.nameserver);
+    expect(omitted['dns']['default-nameserver'], defaultDns.defaultNameserver);
+    expect(omitted['dns']['nameserver-policy'], {'+.example.com': '1.1.1.1'});
+    expect(omitted['dns'].containsKey('enhanced-mode'), isFalse);
+
+    final emptied = await run({'enable': true, 'nameserver': <String>[]});
+    expect(emptied['dns']['nameserver'], defaultDns.nameserver);
+    expect(emptied['dns']['default-nameserver'], defaultDns.defaultNameserver);
+  });
+
   group('makeRealProfileTask interface-name mode', () {
     Future<YamlMap> runWith(PatchClashConfig realPatchConfig) async {
       final rawConfig = await decodeJSONTask<Map<String, dynamic>>(

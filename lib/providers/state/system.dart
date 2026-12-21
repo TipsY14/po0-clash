@@ -180,11 +180,11 @@ SharedState sharedState(Ref ref) {
     po0FirewallSettingProvider.select((state) => state.enable),
   );
   final routeAddress = whitelistEnable
-      ? excludeIpv4Route(
+      ? excludeIpv4Routes(
           clashConfig.routeAddress.isEmpty
               ? const ['0.0.0.0/0']
               : clashConfig.routeAddress,
-          po0FirewallDirectCidr,
+          po0FirewallDirectCidrs,
         )
       : clashConfig.routeAddress;
   final currentProfileName = currentProfile.label;

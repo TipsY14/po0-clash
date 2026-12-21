@@ -23,6 +23,10 @@ Po0FirewallClient po0FirewallClient(Ref ref) => Po0FirewallClient(
     }
     return po0ListenerRoute(await po0DirectListener.endpoint);
   },
+  allowPo0Fallback: () => shouldAllowPo0DirectFallback(
+    isWindows: system.isWindows,
+    tunEnable: ref.read(patchClashConfigProvider).tun.enable,
+  ),
 );
 
 @Riverpod(keepAlive: true)

@@ -482,7 +482,7 @@ class SetupAction extends _$SetupAction {
         defaultUA: defaultUA,
         authentication: networkSetting.authentication.credentials,
         matchTarget: setupState.matchTarget,
-        directCidrs: whitelistEnable ? const [po0FirewallDirectCidr] : [],
+        directCidrs: whitelistEnable ? po0FirewallDirectCidrs : [],
       ),
     );
     return res;
