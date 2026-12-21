@@ -270,10 +270,7 @@ List<String> excludeIpv4Route(List<String> routes, String excluded) {
   return result;
 }
 
-List<String> excludeIpv4Routes(
-  List<String> routes,
-  Iterable<String> excluded,
-) {
+List<String> excludeIpv4Routes(List<String> routes, Iterable<String> excluded) {
   var result = routes;
   for (final cidr in excluded) {
     result = excludeIpv4Route(result, cidr);
