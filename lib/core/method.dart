@@ -36,6 +36,10 @@ enum CoreMethod {
   clearEffect,
   updateDns,
   convertShareLinks,
+  getNodeUsage,
+  clearNodeUsage,
+  getDomainUsage,
+  clearDomainUsage,
 }
 
 class CoreMethodCall {

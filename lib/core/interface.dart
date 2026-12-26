@@ -77,6 +77,24 @@ mixin CoreInterface {
   FutureOr<bool> closeConnections();
 
   FutureOr<bool> resetConnections();
+
+  Future<NodeUsageReport> getNodeUsage({
+    NodeUsageRange range = NodeUsageRange.day24h,
+    bool includeDirect = false,
+    String? node,
+    int? limit,
+  });
+
+  Future<bool> clearNodeUsage({String? node});
+
+  Future<DomainUsageReport> getDomainUsage({
+    NodeUsageRange range = NodeUsageRange.day24h,
+    bool includeDirect = false,
+    String? domain,
+    int? limit,
+  });
+
+  Future<bool> clearDomainUsage({String? domain});
 }
 
 abstract class CoreHandlerInterface with CoreInterface {
@@ -384,5 +402,75 @@ abstract class CoreHandlerInterface with CoreInterface {
   @override
   Future<int> getMemory() async {
     return await _invokeMethod<int>(method: CoreMethod.getMemory) ?? 0;
+  }
+
+  @override
+  Future<NodeUsageReport> getNodeUsage({
+    NodeUsageRange range = NodeUsageRange.day24h,
+    bool includeDirect = false,
+    String? node,
+    int? limit,
+  }) async {
+    final data = await _invokeMethod<Object?>(
+      method: CoreMethod.getNodeUsage,
+      arguments: {
+        'range': range.wireValue,
+        'includeDirect': includeDirect,
+        if (node != null && node.isNotEmpty) 'node': node,
+        if (limit != null && limit > 0) 'limit': limit,
+      },
+    );
+    if (data is! Map) {
+      return NodeUsageReport.empty(range: range);
+    }
+    try {
+      return NodeUsageReport.fromJson(Map<String, dynamic>.from(data));
+    } catch (_) {
+      return NodeUsageReport.empty(range: range);
+    }
+  }
+
+  @override
+  Future<bool> clearNodeUsage({String? node}) async {
+    return await _invokeMethod<bool>(
+          method: CoreMethod.clearNodeUsage,
+          arguments: {'node': node ?? ''},
+        ) ??
+        false;
+  }
+
+  @override
+  Future<DomainUsageReport> getDomainUsage({
+    NodeUsageRange range = NodeUsageRange.day24h,
+    bool includeDirect = false,
+    String? domain,
+    int? limit,
+  }) async {
+    final data = await _invokeMethod<Object?>(
+      method: CoreMethod.getDomainUsage,
+      arguments: {
+        'range': range.wireValue,
+        'includeDirect': includeDirect,
+        if (domain != null && domain.isNotEmpty) 'domain': domain,
+        if (limit != null && limit > 0) 'limit': limit,
+      },
+    );
+    if (data is! Map) {
+      return DomainUsageReport.empty(range: range);
+    }
+    try {
+      return DomainUsageReport.fromJson(Map<String, dynamic>.from(data));
+    } catch (_) {
+      return DomainUsageReport.empty(range: range);
+    }
+  }
+
+  @override
+  Future<bool> clearDomainUsage({String? domain}) async {
+    return await _invokeMethod<bool>(
+          method: CoreMethod.clearDomainUsage,
+          arguments: {'domain': domain ?? ''},
+        ) ??
+        false;
   }
 }

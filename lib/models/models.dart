@@ -4,6 +4,7 @@ export 'clash_config.dart';
 export 'common.dart';
 export 'config.dart';
 export 'core.dart';
+export 'node_usage.dart';
 export 'po0_firewall.dart';
 export 'profile.dart';
 export 'state.dart';

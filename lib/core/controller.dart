@@ -249,6 +249,42 @@ class CoreController {
   Future<List<Map<String, dynamic>>> convertShareLinks(String data) {
     return _interface.convertShareLinks(data);
   }
+
+  Future<NodeUsageReport> getNodeUsage({
+    NodeUsageRange range = NodeUsageRange.day24h,
+    bool includeDirect = false,
+    String? node,
+    int? limit,
+  }) {
+    return _interface.getNodeUsage(
+      range: range,
+      includeDirect: includeDirect,
+      node: node,
+      limit: limit,
+    );
+  }
+
+  Future<bool> clearNodeUsage({String? node}) {
+    return _interface.clearNodeUsage(node: node);
+  }
+
+  Future<DomainUsageReport> getDomainUsage({
+    NodeUsageRange range = NodeUsageRange.day24h,
+    bool includeDirect = false,
+    String? domain,
+    int? limit,
+  }) {
+    return _interface.getDomainUsage(
+      range: range,
+      includeDirect: includeDirect,
+      domain: domain,
+      limit: limit,
+    );
+  }
+
+  Future<bool> clearDomainUsage({String? domain}) {
+    return _interface.clearDomainUsage(domain: domain);
+  }
 }
 
 final coreController = CoreController();

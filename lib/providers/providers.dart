@@ -4,6 +4,7 @@ export 'config.dart';
 export 'core.dart';
 export 'database.dart';
 export 'node_profile.dart';
+export 'node_usage.dart';
 export 'po0_firewall.dart';
 export 'state.dart';
 export 'ip_quality.dart';
