@@ -259,16 +259,26 @@ class MessageLookup extends MessageLookupByLibrary {
 
   static String m96(label) => "${label} must be a URL";
 
-  static String m97(seconds) => "ggy whitelists every ${seconds} seconds";
+  static String m97(name) => "Clear recorded traffic statistics for ${name}?";
 
-  static String m98(time) => "Last ggy whitelist: ${time}";
+  static String m98(count) => "${count} conn";
 
-  static String m99(time) => "Last po0 check: ${time}";
+  static String m99(time) => "Last seen ${time}";
 
-  static String m100(count) =>
+  static String m100(name) => "Selected: ${name}";
+
+  static String m101(size) => "Storage ${size}";
+
+  static String m102(seconds) => "ggy whitelists every ${seconds} seconds";
+
+  static String m103(time) => "Last ggy whitelist: ${time}";
+
+  static String m104(time) => "Last po0 check: ${time}";
+
+  static String m105(count) =>
       "${Intl.plural(count, one: '1 year ago', other: '${count} years ago')}";
 
-  static String m101(count) => "${Intl.plural(count, other: '${count}y ago')}";
+  static String m106(count) => "${Intl.plural(count, other: '${count}y ago')}";
 
   final messages = _notInlinedMessages(_notInlinedMessages);
   static Map<String, Function> _notInlinedMessages(_) => <String, Function>{
@@ -824,6 +834,7 @@ class MessageLookup extends MessageLookupByLibrary {
     "dnsQueries": MessageLookupByLibrary.simpleMessage("DNS queries"),
     "docked": MessageLookupByLibrary.simpleMessage("Docked"),
     "domain": MessageLookupByLibrary.simpleMessage("Domain"),
+    "domains": MessageLookupByLibrary.simpleMessage("Domains"),
     "done": MessageLookupByLibrary.simpleMessage("Done"),
     "download": MessageLookupByLibrary.simpleMessage("Download"),
     "downloadBandwidth": MessageLookupByLibrary.simpleMessage(
@@ -2228,6 +2239,54 @@ class MessageLookup extends MessageLookupByLibrary {
       "Obtain a profile from a URL",
     ),
     "urlTip": m96,
+    "usage": MessageLookupByLibrary.simpleMessage("Usage"),
+    "usageChartEmpty": MessageLookupByLibrary.simpleMessage(
+      "No traffic in this range",
+    ),
+    "usageClear": MessageLookupByLibrary.simpleMessage("Clear"),
+    "usageClearDataTitle": MessageLookupByLibrary.simpleMessage(
+      "Clear usage data",
+    ),
+    "usageClearDomainsConfirm": MessageLookupByLibrary.simpleMessage(
+      "Clear all recorded domain traffic statistics?",
+    ),
+    "usageClearNodesConfirm": MessageLookupByLibrary.simpleMessage(
+      "Clear all recorded node traffic statistics?",
+    ),
+    "usageClearTargetConfirm": m97,
+    "usageConnectionsShort": m98,
+    "usageDesc": MessageLookupByLibrary.simpleMessage(
+      "Traffic statistics by node and domain",
+    ),
+    "usageEmptyDomains": MessageLookupByLibrary.simpleMessage(
+      "No domain usage recorded yet",
+    ),
+    "usageEmptyNodes": MessageLookupByLibrary.simpleMessage(
+      "No node usage recorded yet",
+    ),
+    "usageErrorPrefix": MessageLookupByLibrary.simpleMessage(
+      "Failed to load usage",
+    ),
+    "usageIncludeDirect": MessageLookupByLibrary.simpleMessage(
+      "Include Direct",
+    ),
+    "usageLastSeen": m99,
+    "usageNoMatches": MessageLookupByLibrary.simpleMessage(
+      "No matching entries",
+    ),
+    "usageRange24h": MessageLookupByLibrary.simpleMessage("24h"),
+    "usageRange30d": MessageLookupByLibrary.simpleMessage("30d"),
+    "usageRange7d": MessageLookupByLibrary.simpleMessage("7d"),
+    "usageRangeAll": MessageLookupByLibrary.simpleMessage("All"),
+    "usageRefresh": MessageLookupByLibrary.simpleMessage("Refresh"),
+    "usageSearchDomainsHint": MessageLookupByLibrary.simpleMessage(
+      "Search domains or node",
+    ),
+    "usageSearchNodesHint": MessageLookupByLibrary.simpleMessage(
+      "Search nodes",
+    ),
+    "usageSelectedFilter": m100,
+    "usageStorageSize": m101,
     "useHosts": MessageLookupByLibrary.simpleMessage("Use hosts"),
     "useSystemHosts": MessageLookupByLibrary.simpleMessage("Use system hosts"),
     "usedShort": MessageLookupByLibrary.simpleMessage("used"),
@@ -2261,10 +2320,10 @@ class MessageLookup extends MessageLookupByLibrary {
       "Add a po0 token or a full ggy whitelist link; each entry runs separately",
     ),
     "whitelistEntryType": MessageLookupByLibrary.simpleMessage("Type"),
-    "whitelistGgyInterval": m97,
+    "whitelistGgyInterval": m102,
     "whitelistGgyLink": MessageLookupByLibrary.simpleMessage("ggy link"),
-    "whitelistLastGgy": m98,
-    "whitelistLastPo0": m99,
+    "whitelistLastGgy": m103,
+    "whitelistLastPo0": m104,
     "whitelistMode": MessageLookupByLibrary.simpleMessage("Whitelist mode"),
     "whitelistNav": MessageLookupByLibrary.simpleMessage("Whitelist"),
     "whitelistNoEntries": MessageLookupByLibrary.simpleMessage(
@@ -2282,8 +2341,8 @@ class MessageLookup extends MessageLookupByLibrary {
     "writeToSystemDesc": MessageLookupByLibrary.simpleMessage(
       "Write to system also sets the system clock; Android ignores it.",
     ),
-    "yearsAgo": m100,
-    "yearsAgoShort": m101,
+    "yearsAgo": m105,
+    "yearsAgoShort": m106,
     "yes": MessageLookupByLibrary.simpleMessage("Yes"),
     "zhCN": MessageLookupByLibrary.simpleMessage("Simplified Chinese"),
   };

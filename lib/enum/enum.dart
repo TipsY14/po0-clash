@@ -322,6 +322,7 @@ enum PageLabel {
   connections,
   whitelist,
   activity,
+  usage,
 }
 
 enum RuleAction {

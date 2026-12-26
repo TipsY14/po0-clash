@@ -8,9 +8,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'connection/connections.dart';
 import 'connection/requests.dart';
 import 'logs.dart';
+import 'usage/node_usage_view.dart';
 
-/// Live traffic in one place: connections, requests and, when enabled, logs,
-/// switched by the segmented control that takes the page title's place.
+/// Live traffic in one place: connections, requests, usage and, when enabled,
+/// logs, switched by the segmented control that takes the page title's place.
 class ActivityView extends ConsumerStatefulWidget {
   const ActivityView({super.key});
 
@@ -29,12 +30,13 @@ class _ActivityViewState extends ConsumerState<ActivityView> {
     final tabs = [
       PageLabel.connections,
       PageLabel.requests,
+      PageLabel.usage,
       if (openLogs) PageLabel.logs,
     ];
     final current = tabs.contains(_current) ? _current : tabs.first;
     return ScaffoldTitleSlot(
       title: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 360),
+        constraints: const BoxConstraints(maxWidth: 480),
         child: GlassSegmented<PageLabel>(
           height: 40,
           values: tabs,
@@ -49,6 +51,7 @@ class _ActivityViewState extends ConsumerState<ActivityView> {
           key: ValueKey(current),
           child: switch (current) {
             PageLabel.requests => const RequestsView(),
+            PageLabel.usage => const NodeUsageView(),
             PageLabel.logs => const LogsView(),
             _ => const ConnectionsView(),
           },

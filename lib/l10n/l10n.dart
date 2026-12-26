@@ -9650,6 +9650,216 @@ class AppLocalizations {
       args: [],
     );
   }
+
+  /// `Usage`
+  String get usage {
+    return Intl.message('Usage', name: 'usage', desc: '', args: []);
+  }
+
+  /// `Traffic statistics by node and domain`
+  String get usageDesc {
+    return Intl.message(
+      'Traffic statistics by node and domain',
+      name: 'usageDesc',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Domains`
+  String get domains {
+    return Intl.message('Domains', name: 'domains', desc: '', args: []);
+  }
+
+  /// `24h`
+  String get usageRange24h {
+    return Intl.message('24h', name: 'usageRange24h', desc: '', args: []);
+  }
+
+  /// `7d`
+  String get usageRange7d {
+    return Intl.message('7d', name: 'usageRange7d', desc: '', args: []);
+  }
+
+  /// `30d`
+  String get usageRange30d {
+    return Intl.message('30d', name: 'usageRange30d', desc: '', args: []);
+  }
+
+  /// `All`
+  String get usageRangeAll {
+    return Intl.message('All', name: 'usageRangeAll', desc: '', args: []);
+  }
+
+  /// `Include Direct`
+  String get usageIncludeDirect {
+    return Intl.message(
+      'Include Direct',
+      name: 'usageIncludeDirect',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Search nodes`
+  String get usageSearchNodesHint {
+    return Intl.message(
+      'Search nodes',
+      name: 'usageSearchNodesHint',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Search domains or node`
+  String get usageSearchDomainsHint {
+    return Intl.message(
+      'Search domains or node',
+      name: 'usageSearchDomainsHint',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Refresh`
+  String get usageRefresh {
+    return Intl.message('Refresh', name: 'usageRefresh', desc: '', args: []);
+  }
+
+  /// `Clear`
+  String get usageClear {
+    return Intl.message('Clear', name: 'usageClear', desc: '', args: []);
+  }
+
+  /// `Clear usage data`
+  String get usageClearDataTitle {
+    return Intl.message(
+      'Clear usage data',
+      name: 'usageClearDataTitle',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Clear all recorded node traffic statistics?`
+  String get usageClearNodesConfirm {
+    return Intl.message(
+      'Clear all recorded node traffic statistics?',
+      name: 'usageClearNodesConfirm',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Clear all recorded domain traffic statistics?`
+  String get usageClearDomainsConfirm {
+    return Intl.message(
+      'Clear all recorded domain traffic statistics?',
+      name: 'usageClearDomainsConfirm',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Clear recorded traffic statistics for {name}?`
+  String usageClearTargetConfirm(Object name) {
+    return Intl.message(
+      'Clear recorded traffic statistics for $name?',
+      name: 'usageClearTargetConfirm',
+      desc: '',
+      args: [name],
+    );
+  }
+
+  /// `Storage {size}`
+  String usageStorageSize(Object size) {
+    return Intl.message(
+      'Storage $size',
+      name: 'usageStorageSize',
+      desc: '',
+      args: [size],
+    );
+  }
+
+  /// `No node usage recorded yet`
+  String get usageEmptyNodes {
+    return Intl.message(
+      'No node usage recorded yet',
+      name: 'usageEmptyNodes',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `No domain usage recorded yet`
+  String get usageEmptyDomains {
+    return Intl.message(
+      'No domain usage recorded yet',
+      name: 'usageEmptyDomains',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `No matching entries`
+  String get usageNoMatches {
+    return Intl.message(
+      'No matching entries',
+      name: 'usageNoMatches',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `No traffic in this range`
+  String get usageChartEmpty {
+    return Intl.message(
+      'No traffic in this range',
+      name: 'usageChartEmpty',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Selected: {name}`
+  String usageSelectedFilter(Object name) {
+    return Intl.message(
+      'Selected: $name',
+      name: 'usageSelectedFilter',
+      desc: '',
+      args: [name],
+    );
+  }
+
+  /// `Last seen {time}`
+  String usageLastSeen(Object time) {
+    return Intl.message(
+      'Last seen $time',
+      name: 'usageLastSeen',
+      desc: '',
+      args: [time],
+    );
+  }
+
+  /// `{count} conn`
+  String usageConnectionsShort(Object count) {
+    return Intl.message(
+      '$count conn',
+      name: 'usageConnectionsShort',
+      desc: '',
+      args: [count],
+    );
+  }
+
+  /// `Failed to load usage`
+  String get usageErrorPrefix {
+    return Intl.message(
+      'Failed to load usage',
+      name: 'usageErrorPrefix',
+      desc: '',
+      args: [],
+    );
+  }
 }
 
 class AppLocalizationDelegate extends LocalizationsDelegate<AppLocalizations> {

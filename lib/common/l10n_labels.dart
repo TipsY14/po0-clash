@@ -17,6 +17,7 @@ extension PageLabelL10n on PageLabel {
       PageLabel.connections => appLocalizations.connections,
       PageLabel.whitelist => appLocalizations.whitelistNav,
       PageLabel.activity => appLocalizations.activity,
+      PageLabel.usage => appLocalizations.usage,
     };
   }
 
@@ -29,6 +30,7 @@ extension PageLabelL10n on PageLabel {
       PageLabel.connections => appLocalizations.connectionsDesc,
       PageLabel.whitelist => appLocalizations.whitelistDesc,
       PageLabel.activity => appLocalizations.activityDesc,
+      PageLabel.usage => appLocalizations.usageDesc,
       PageLabel.dashboard ||
       PageLabel.proxies ||
       PageLabel.profiles ||

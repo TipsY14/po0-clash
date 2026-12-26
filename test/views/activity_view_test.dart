@@ -5,6 +5,7 @@ import 'package:fl_clash/views/activity.dart';
 import 'package:fl_clash/views/connection/connections.dart';
 import 'package:fl_clash/views/connection/requests.dart';
 import 'package:fl_clash/views/logs.dart';
+import 'package:fl_clash/views/usage/node_usage_view.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -74,6 +75,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(RequestsView), findsOneWidget);
     expect(find.byType(ConnectionsView), findsNothing);
+
+    await tester.tap(find.text('Usage'));
+    await tester.pumpAndSettle();
+    expect(find.byType(NodeUsageView), findsOneWidget);
+    expect(find.byType(RequestsView), findsNothing);
 
     await drainCorePoll(tester);
   });
