@@ -492,15 +492,18 @@ void main() {
     );
   });
 
-  test('po0 firewall keeps its API address out of the VPN routes', () async {
+  test('po0 firewall keeps its API addresses out of the VPN routes', () async {
     await AppLocalizations.load(const Locale('en'));
     container.listen(sharedStateProvider, (_, _) {});
     container
         .read(po0FirewallSettingProvider.notifier)
         .update((state) => state.copyWith(enable: true));
     final routes = container.read(sharedStateProvider).vpnOptions!.routeAddress;
-    expect(routes, hasLength(32));
+    expect(routes, excludeIpv4Routes(['0.0.0.0/0'], po0FirewallDirectCidrs));
     expect(routes, isNot(contains('0.0.0.0/0')));
+    for (final cidr in po0FirewallDirectCidrs) {
+      expect(routes, isNot(contains(cidr)));
+    }
     expect(routes, contains('124.221.69.229/32'));
   });
 
