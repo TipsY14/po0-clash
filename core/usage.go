@@ -2,10 +2,13 @@ package main
 
 import (
 	"cmp"
+	"compress/gzip"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -14,11 +17,14 @@ import (
 )
 
 const (
-	usageFileName              = "node_usage.json"
-	usagePersistVersion        = 1
+	usageFileName              = "node_usage.json.gz"
+	usageLegacyFileName        = "node_usage.json"
+	usagePersistVersion        = 2
 	usageSampleInterval        = 5 * time.Second
-	usageFlushInterval         = 30 * time.Second
+	usageFlushInterval         = 60 * time.Second
 	usageMaxActiveConns        = 4096
+	usageMaxLiveConnections    = 100
+	usageTopDomainsLimit       = 3
 	usageNodeHourlyRetention   = 7 * 24 * time.Hour
 	usageNodeDailyRetention    = 90 * 24 * time.Hour
 	usageNodeDailyMaxDays      = 90
@@ -37,6 +43,7 @@ type trackedConn struct {
 	tracker       statistic.Tracker
 	node          string
 	domain        string
+	rule          string
 	direct        bool
 	lastUp        int64
 	lastDown      int64
@@ -46,6 +53,32 @@ type trackedConn struct {
 }
 
 type nodeBucketStat struct {
+	Up          int64 `json:"u,omitempty"`
+	Down        int64 `json:"d,omitempty"`
+	Connections int64 `json:"c,omitempty"`
+	LastSeen    int64 `json:"l,omitempty"`
+	Direct      bool  `json:"x,omitempty"`
+}
+
+type domainBucketStat struct {
+	Up          int64  `json:"u,omitempty"`
+	Down        int64  `json:"d,omitempty"`
+	Connections int64  `json:"c,omitempty"`
+	LastSeen    int64  `json:"l,omitempty"`
+	LastNode    string `json:"n,omitempty"`
+	LastRule    string `json:"r,omitempty"`
+	Direct      bool   `json:"x,omitempty"`
+}
+
+type persistedUsage struct {
+	Version      int                                    `json:"v"`
+	Hourly       map[int64]map[string]*nodeBucketStat   `json:"nh,omitempty"`
+	Daily        map[int64]map[string]*nodeBucketStat   `json:"nd,omitempty"`
+	DomainHourly map[int64]map[string]*domainBucketStat `json:"dh,omitempty"`
+	DomainDaily  map[int64]map[string]*domainBucketStat `json:"dd,omitempty"`
+}
+
+type legacyNodeBucketStat struct {
 	Up          int64 `json:"up"`
 	Down        int64 `json:"down"`
 	Connections int64 `json:"connections"`
@@ -53,7 +86,7 @@ type nodeBucketStat struct {
 	Direct      bool  `json:"direct,omitempty"`
 }
 
-type domainBucketStat struct {
+type legacyDomainBucketStat struct {
 	Up          int64  `json:"up"`
 	Down        int64  `json:"down"`
 	Connections int64  `json:"connections"`
@@ -62,12 +95,12 @@ type domainBucketStat struct {
 	Direct      bool   `json:"direct,omitempty"`
 }
 
-type persistedUsage struct {
-	Version      int                                    `json:"version"`
-	Hourly       map[int64]map[string]*nodeBucketStat   `json:"hourly"`
-	Daily        map[int64]map[string]*nodeBucketStat   `json:"daily"`
-	DomainHourly map[int64]map[string]*domainBucketStat `json:"domainHourly,omitempty"`
-	DomainDaily  map[int64]map[string]*domainBucketStat `json:"domainDaily,omitempty"`
+type legacyPersistedUsage struct {
+	Version      int                                          `json:"version"`
+	Hourly       map[int64]map[string]*legacyNodeBucketStat   `json:"hourly"`
+	Daily        map[int64]map[string]*legacyNodeBucketStat   `json:"daily"`
+	DomainHourly map[int64]map[string]*legacyDomainBucketStat `json:"domainHourly,omitempty"`
+	DomainDaily  map[int64]map[string]*legacyDomainBucketStat `json:"domainDaily,omitempty"`
 }
 
 type usageStore struct {
@@ -79,6 +112,7 @@ type usageStore struct {
 	domainHourly   map[int64]map[string]*domainBucketStat
 	domainDaily    map[int64]map[string]*domainBucketStat
 	dirty          bool
+	hasLegacyFile  bool
 	lastFlush      time.Time
 	wakeCh         chan struct{}
 	stopCh         chan struct{}
@@ -86,6 +120,7 @@ type usageStore struct {
 	running        bool
 	now            func() time.Time
 	isActive       func(id string) bool
+	rangeActive    func(fn func(statistic.Tracker) bool)
 	sampleInterval time.Duration
 	flushInterval  time.Duration
 }
@@ -100,6 +135,7 @@ func newUsageStore() *usageStore {
 		wakeCh:         make(chan struct{}, 1),
 		now:            time.Now,
 		isActive:       defaultIsTrackerActive,
+		rangeActive:    defaultRangeTrackers,
 		sampleInterval: usageSampleInterval,
 		flushInterval:  usageFlushInterval,
 	}
@@ -110,6 +146,13 @@ func defaultIsTrackerActive(id string) bool {
 		return false
 	}
 	return statistic.DefaultManager.Get(id) != nil
+}
+
+func defaultRangeTrackers(fn func(statistic.Tracker) bool) {
+	if statistic.DefaultManager == nil {
+		return
+	}
+	statistic.DefaultManager.Range(fn)
 }
 
 var defaultUsageStore = newUsageStore()
@@ -158,6 +201,105 @@ func handleClearDomainUsage(params *ClearDomainUsageParams) bool {
 	return true
 }
 
+func handleGetNodeLiveConnections(node string) []LiveConnectionAudit {
+	return defaultUsageStore.QueryNodeLiveConnections(node)
+}
+
+func formatUsageRule(rule, payload string) string {
+	if rule == "" {
+		return ""
+	}
+	if payload == "" {
+		return rule
+	}
+	return rule + "," + payload
+}
+
+func buildLiveConnectionAudit(c statistic.Tracker) (LiveConnectionAudit, bool) {
+	if c == nil {
+		return LiveConnectionAudit{}, false
+	}
+	info := c.Info()
+	if info == nil {
+		return LiveConnectionAudit{}, false
+	}
+	node := info.Chain.Last()
+	if node == "" {
+		node = usageUnknownNode
+	}
+	var dstPort, network, process string
+	if info.Metadata != nil {
+		if info.Metadata.DstPort > 0 {
+			dstPort = strconv.Itoa(int(info.Metadata.DstPort))
+		}
+		network = info.Metadata.NetWork.String()
+		process = info.Metadata.Process
+	}
+	var chains []string
+	if len(info.Chain) > 0 {
+		chains = slices.Clone([]string(info.Chain))
+	}
+	var start int64
+	if !info.Start.IsZero() {
+		start = info.Start.Unix()
+	}
+	return LiveConnectionAudit{
+		ID:          c.ID(),
+		Host:        extractDomain(info),
+		DstPort:     dstPort,
+		Network:     network,
+		Process:     process,
+		Node:        node,
+		Chains:      chains,
+		Rule:        info.Rule,
+		RulePayload: info.RulePayload,
+		Up:          info.UploadTotal.Load(),
+		Down:        info.DownloadTotal.Load(),
+		Start:       start,
+	}, true
+}
+
+func sortAndCapLiveConnections(conns []LiveConnectionAudit) []LiveConnectionAudit {
+	slices.SortFunc(conns, func(a, b LiveConnectionAudit) int {
+		if c := cmp.Compare(b.Up+b.Down, a.Up+a.Down); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(b.Start, a.Start); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.ID, b.ID)
+	})
+	if len(conns) > usageMaxLiveConnections {
+		conns = conns[:usageMaxLiveConnections]
+	}
+	return conns
+}
+
+func (s *usageStore) collectLiveConnections() []LiveConnectionAudit {
+	var all []LiveConnectionAudit
+	if s.rangeActive == nil {
+		return all
+	}
+	s.rangeActive(func(c statistic.Tracker) bool {
+		if item, ok := buildLiveConnectionAudit(c); ok {
+			all = append(all, item)
+		}
+		return true
+	})
+	return all
+}
+
+func (s *usageStore) QueryNodeLiveConnections(node string) []LiveConnectionAudit {
+	live := s.collectLiveConnections()
+	filtered := make([]LiveConnectionAudit, 0, len(live))
+	for _, conn := range live {
+		if node == "" || conn.Node == node {
+			filtered = append(filtered, conn)
+		}
+	}
+	return sortAndCapLiveConnections(filtered)
+}
+
 func normalizeDomain(raw string) string {
 	return strings.ToLower(strings.TrimSuffix(strings.TrimSpace(raw), "."))
 }
@@ -193,6 +335,13 @@ func (s *usageStore) filePathLocked() string {
 	return filepath.Join(s.homeDir, usageFileName)
 }
 
+func (s *usageStore) legacyFilePathLocked() string {
+	if s.homeDir == "" {
+		return ""
+	}
+	return filepath.Join(s.homeDir, usageLegacyFileName)
+}
+
 func (s *usageStore) signalWake() {
 	select {
 	case s.wakeCh <- struct{}{}:
@@ -208,6 +357,7 @@ func (s *usageStore) Init(homeDir string) {
 	s.domainHourly = make(map[int64]map[string]*domainBucketStat)
 	s.domainDaily = make(map[int64]map[string]*domainBucketStat)
 	s.dirty = false
+	s.hasLegacyFile = false
 	s.loadLocked()
 	s.compactLocked(s.now())
 	s.lastFlush = s.now()
@@ -357,6 +507,7 @@ func (s *usageStore) RecordJoin(c statistic.Tracker) {
 	}
 	direct := statistic.IsDirect(leaf)
 	domain := extractDomain(info)
+	rule := formatUsageRule(info.Rule, info.RulePayload)
 	initUp := info.UploadTotal.Load()
 	initDown := info.DownloadTotal.Load()
 
@@ -369,6 +520,7 @@ func (s *usageStore) RecordJoin(c statistic.Tracker) {
 		tracker:  c,
 		node:     leaf,
 		domain:   domain,
+		rule:     rule,
 		direct:   direct,
 		lastUp:   initUp,
 		lastDown: initDown,
@@ -377,7 +529,7 @@ func (s *usageStore) RecordJoin(c statistic.Tracker) {
 	hourTS := utcHourTS(now)
 	nowUnix := now.Unix()
 	s.addNodeDeltaLocked(hourTS, leaf, initUp, initDown, 1, nowUnix, direct)
-	s.addDomainDeltaLocked(hourTS, domain, leaf, initUp, initDown, 1, nowUnix, direct)
+	s.addDomainDeltaLocked(hourTS, domain, leaf, rule, initUp, initDown, 1, nowUnix, direct)
 	s.dirty = true
 	s.mu.Unlock()
 
@@ -427,7 +579,7 @@ func (s *usageStore) sampleActiveLocked(now time.Time, dropMissing bool) {
 				tc.lastUp = curUp
 				tc.lastDown = curDown
 				s.addNodeDeltaLocked(hourTS, tc.node, deltaUp, deltaDown, 0, nowUnix, tc.direct)
-				s.addDomainDeltaLocked(hourTS, tc.domain, tc.node, deltaUp, deltaDown, 0, nowUnix, tc.direct)
+				s.addDomainDeltaLocked(hourTS, tc.domain, tc.node, tc.rule, deltaUp, deltaDown, 0, nowUnix, tc.direct)
 				s.dirty = true
 			}
 		}
@@ -473,7 +625,7 @@ func (s *usageStore) addNodeDeltaLocked(hourTS int64, node string, up, down, con
 	}
 }
 
-func (s *usageStore) addDomainDeltaLocked(hourTS int64, domain, node string, up, down, conns, lastSeen int64, direct bool) {
+func (s *usageStore) addDomainDeltaLocked(hourTS int64, domain, node, rule string, up, down, conns, lastSeen int64, direct bool) {
 	bucket := s.domainHourly[hourTS]
 	if bucket == nil {
 		bucket = make(map[string]*domainBucketStat)
@@ -481,7 +633,7 @@ func (s *usageStore) addDomainDeltaLocked(hourTS int64, domain, node string, up,
 	}
 	st := bucket[domain]
 	if st == nil {
-		st = &domainBucketStat{LastNode: node, Direct: direct}
+		st = &domainBucketStat{LastNode: node, LastRule: rule, Direct: direct}
 		bucket[domain] = st
 	}
 	st.Up += up
@@ -492,7 +644,12 @@ func (s *usageStore) addDomainDeltaLocked(hourTS int64, domain, node string, up,
 		if node != "" {
 			st.LastNode = node
 		}
+		if rule != "" {
+			st.LastRule = rule
+		}
 		st.Direct = direct
+	} else if st.LastRule == "" && rule != "" {
+		st.LastRule = rule
 	}
 	if domain == usageOtherLabel {
 		st.Direct = false
@@ -599,6 +756,9 @@ func capDomainBucket(bucket map[string]*domainBucketStat, limit int) {
 			other.LastSeen = st.LastSeen
 			if st.LastNode != "" {
 				other.LastNode = st.LastNode
+			}
+			if st.LastRule != "" {
+				other.LastRule = st.LastRule
 			}
 		}
 		delete(bucket, it.name)
@@ -714,11 +874,65 @@ func mergeDomainStat(dst map[string]*domainBucketStat, name string, src *domainB
 		if src.LastNode != "" {
 			cur.LastNode = src.LastNode
 		}
+		if src.LastRule != "" {
+			cur.LastRule = src.LastRule
+		}
 		cur.Direct = src.Direct
+	} else if cur.LastRule == "" && src.LastRule != "" {
+		cur.LastRule = src.LastRule
 	}
 	if name == usageOtherLabel {
 		cur.Direct = false
 	}
+}
+
+func convertLegacyNodes(src map[int64]map[string]*legacyNodeBucketStat) map[int64]map[string]*nodeBucketStat {
+	if len(src) == 0 {
+		return make(map[int64]map[string]*nodeBucketStat)
+	}
+	dst := make(map[int64]map[string]*nodeBucketStat, len(src))
+	for ts, bucket := range src {
+		out := make(map[string]*nodeBucketStat, len(bucket))
+		for name, st := range bucket {
+			if st == nil {
+				continue
+			}
+			out[name] = &nodeBucketStat{
+				Up:          st.Up,
+				Down:        st.Down,
+				Connections: st.Connections,
+				LastSeen:    st.LastSeen,
+				Direct:      st.Direct,
+			}
+		}
+		dst[ts] = out
+	}
+	return dst
+}
+
+func convertLegacyDomains(src map[int64]map[string]*legacyDomainBucketStat) map[int64]map[string]*domainBucketStat {
+	if len(src) == 0 {
+		return make(map[int64]map[string]*domainBucketStat)
+	}
+	dst := make(map[int64]map[string]*domainBucketStat, len(src))
+	for ts, bucket := range src {
+		out := make(map[string]*domainBucketStat, len(bucket))
+		for name, st := range bucket {
+			if st == nil {
+				continue
+			}
+			out[name] = &domainBucketStat{
+				Up:          st.Up,
+				Down:        st.Down,
+				Connections: st.Connections,
+				LastSeen:    st.LastSeen,
+				LastNode:    st.LastNode,
+				Direct:      st.Direct,
+			}
+		}
+		dst[ts] = out
+	}
+	return dst
 }
 
 func (s *usageStore) loadLocked() {
@@ -726,26 +940,50 @@ func (s *usageStore) loadLocked() {
 	if path == "" {
 		return
 	}
-	raw, err := os.ReadFile(path)
+	f, err := os.Open(path)
+	if err == nil {
+		defer func() { _ = f.Close() }()
+		gz, gzErr := gzip.NewReader(f)
+		if gzErr != nil {
+			return
+		}
+		defer func() { _ = gz.Close() }()
+		var data persistedUsage
+		if err := json.NewDecoder(gz).Decode(&data); err != nil {
+			return
+		}
+		if data.Hourly != nil {
+			s.hourly = data.Hourly
+		}
+		if data.Daily != nil {
+			s.daily = data.Daily
+		}
+		if data.DomainHourly != nil {
+			s.domainHourly = data.DomainHourly
+		}
+		if data.DomainDaily != nil {
+			s.domainDaily = data.DomainDaily
+		}
+		return
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return
+	}
+
+	legacyPath := s.legacyFilePathLocked()
+	raw, err := os.ReadFile(legacyPath)
 	if err != nil {
 		return
 	}
-	var data persistedUsage
-	if err := json.Unmarshal(raw, &data); err != nil {
+	var legacy legacyPersistedUsage
+	if err := json.Unmarshal(raw, &legacy); err != nil {
 		return
 	}
-	if data.Hourly != nil {
-		s.hourly = data.Hourly
-	}
-	if data.Daily != nil {
-		s.daily = data.Daily
-	}
-	if data.DomainHourly != nil {
-		s.domainHourly = data.DomainHourly
-	}
-	if data.DomainDaily != nil {
-		s.domainDaily = data.DomainDaily
-	}
+	s.hourly = convertLegacyNodes(legacy.Hourly)
+	s.daily = convertLegacyNodes(legacy.Daily)
+	s.domainHourly = convertLegacyDomains(legacy.DomainHourly)
+	s.domainDaily = convertLegacyDomains(legacy.DomainDaily)
+	s.hasLegacyFile = true
 }
 
 func (s *usageStore) Flush() {
@@ -777,21 +1015,30 @@ func (s *usageStore) flushLocked(now time.Time) {
 		DomainHourly: s.domainHourly,
 		DomainDaily:  s.domainDaily,
 	}
-	encoded, err := json.Marshal(payload)
-	if err != nil {
-		logError("usageStore marshal failed: %v", err)
-		return
-	}
 	tmp, err := os.CreateTemp(s.homeDir, "node_usage.*.tmp")
 	if err != nil {
 		logError("usageStore create temp failed: %v", err)
 		return
 	}
 	tmpPath := tmp.Name()
-	if _, err := tmp.Write(encoded); err != nil {
+	gz, err := gzip.NewWriterLevel(tmp, gzip.BestSpeed)
+	if err != nil {
 		_ = tmp.Close()
 		_ = os.Remove(tmpPath)
-		logError("usageStore write temp failed: %v", err)
+		logError("usageStore gzip init failed: %v", err)
+		return
+	}
+	if err := json.NewEncoder(gz).Encode(payload); err != nil {
+		_ = gz.Close()
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+		logError("usageStore encode failed: %v", err)
+		return
+	}
+	if err := gz.Close(); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+		logError("usageStore gzip close failed: %v", err)
 		return
 	}
 	if err := tmp.Close(); err != nil {
@@ -803,6 +1050,10 @@ func (s *usageStore) flushLocked(now time.Time) {
 		_ = os.Remove(tmpPath)
 		logError("usageStore rename failed: %v", err)
 		return
+	}
+	if s.hasLegacyFile {
+		_ = os.Remove(s.legacyFilePathLocked())
+		s.hasLegacyFile = false
 	}
 	s.dirty = false
 	s.lastFlush = now
@@ -898,7 +1149,130 @@ func (s *usageStore) earliestDomainDayLocked() (int64, bool) {
 	return earliest, found
 }
 
+func (s *usageStore) computeTopDomainsLocked(
+	bucketKind string,
+	fromTS, toTS int64,
+	targetNodes map[string]struct{},
+	live []LiveConnectionAudit,
+) map[string][]string {
+	if len(targetNodes) == 0 {
+		return nil
+	}
+	type domainAgg struct {
+		total    int64
+		lastSeen int64
+		lastNode string
+	}
+	byDomain := make(map[string]*domainAgg)
+	accumulate := func(bucket map[string]*domainBucketStat) {
+		for domain, st := range bucket {
+			if domain == usageOtherLabel {
+				continue
+			}
+			cur := byDomain[domain]
+			if cur == nil {
+				cur = &domainAgg{lastNode: st.LastNode}
+				byDomain[domain] = cur
+			}
+			cur.total += st.Up + st.Down
+			if st.LastSeen >= cur.lastSeen {
+				cur.lastSeen = st.LastSeen
+				if st.LastNode != "" {
+					cur.lastNode = st.LastNode
+				}
+			}
+		}
+	}
+	if bucketKind == "hour" {
+		for ts, bucket := range s.domainHourly {
+			if ts >= fromTS && ts <= toTS {
+				accumulate(bucket)
+			}
+		}
+	} else {
+		for ts, bucket := range s.domainDaily {
+			if ts >= fromTS && ts <= toTS {
+				accumulate(bucket)
+			}
+		}
+		for ts, bucket := range s.domainHourly {
+			dayTS := utcDayTS(time.Unix(ts, 0))
+			if dayTS >= fromTS && dayTS <= toTS {
+				accumulate(bucket)
+			}
+		}
+	}
+
+	perNode := make(map[string]map[string]int64, len(targetNodes))
+	addScore := func(node, domain string, score int64) {
+		if _, ok := targetNodes[node]; !ok || domain == "" || domain == usageOtherLabel {
+			return
+		}
+		m := perNode[node]
+		if m == nil {
+			m = make(map[string]int64)
+			perNode[node] = m
+		}
+		if score > m[domain] {
+			m[domain] = score
+		}
+	}
+	for domain, agg := range byDomain {
+		addScore(agg.lastNode, domain, agg.total)
+	}
+	liveTotals := make(map[string]map[string]int64)
+	for _, conn := range live {
+		if _, ok := targetNodes[conn.Node]; !ok || conn.Host == "" || conn.Host == usageOtherLabel {
+			continue
+		}
+		m := liveTotals[conn.Node]
+		if m == nil {
+			m = make(map[string]int64)
+			liveTotals[conn.Node] = m
+		}
+		m[conn.Host] += conn.Up + conn.Down
+	}
+	for node, domains := range liveTotals {
+		for domain, total := range domains {
+			addScore(node, domain, total)
+		}
+	}
+
+	type scored struct {
+		domain string
+		total  int64
+	}
+	result := make(map[string][]string, len(perNode))
+	for node, domains := range perNode {
+		items := make([]scored, 0, len(domains))
+		for domain, total := range domains {
+			items = append(items, scored{domain: domain, total: total})
+		}
+		slices.SortFunc(items, func(a, b scored) int {
+			if c := cmp.Compare(b.total, a.total); c != 0 {
+				return c
+			}
+			return cmp.Compare(a.domain, b.domain)
+		})
+		if len(items) > usageTopDomainsLimit {
+			items = items[:usageTopDomainsLimit]
+		}
+		top := make([]string, len(items))
+		for i, item := range items {
+			top[i] = item.domain
+		}
+		result[node] = top
+	}
+	return result
+}
+
 func (s *usageStore) QueryNodes(params NodeUsageParams) NodeUsageReport {
+	live := s.collectLiveConnections()
+	activeByNode := make(map[string]int, len(live))
+	for _, conn := range live {
+		activeByNode[conn.Node]++
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -972,6 +1346,7 @@ func (s *usageStore) QueryNodes(params NodeUsageParams) NodeUsageReport {
 
 	nodes := make([]NodeUsageEntry, 0, len(agg))
 	for _, entry := range agg {
+		entry.ActiveConnections = activeByNode[entry.Name]
 		nodes = append(nodes, *entry)
 	}
 	slices.SortFunc(nodes, func(a, b NodeUsageEntry) int {
@@ -982,6 +1357,32 @@ func (s *usageStore) QueryNodes(params NodeUsageParams) NodeUsageReport {
 	})
 	if params.Limit > 0 && len(nodes) > params.Limit {
 		nodes = nodes[:params.Limit]
+	}
+
+	targetNodes := make(map[string]struct{}, len(nodes))
+	for _, entry := range nodes {
+		targetNodes[entry.Name] = struct{}{}
+	}
+	topDomains := s.computeTopDomainsLocked(bucketKind, fromTS, toTS, targetNodes, live)
+	for i := range nodes {
+		if top := topDomains[nodes[i].Name]; len(top) > 0 {
+			nodes[i].TopDomains = top
+		}
+	}
+
+	var liveConns []LiveConnectionAudit
+	if params.Node != "" || params.IncludeLive {
+		for _, conn := range live {
+			if params.Node != "" {
+				if conn.Node != params.Node {
+					continue
+				}
+			} else if !params.IncludeDirect && statistic.IsDirect(conn.Node) {
+				continue
+			}
+			liveConns = append(liveConns, conn)
+		}
+		liveConns = sortAndCapLiveConnections(liveConns)
 	}
 
 	return NodeUsageReport{
@@ -995,10 +1396,17 @@ func (s *usageStore) QueryNodes(params NodeUsageParams) NodeUsageReport {
 		StorageBytes:     s.storageBytesLocked(),
 		Nodes:            nodes,
 		Series:           series,
+		LiveConnections:  liveConns,
 	}
 }
 
 func (s *usageStore) QueryDomains(params DomainUsageParams) DomainUsageReport {
+	live := s.collectLiveConnections()
+	activeByDomain := make(map[string]int, len(live))
+	for _, conn := range live {
+		activeByDomain[conn.Host]++
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -1040,6 +1448,7 @@ func (s *usageStore) QueryDomains(params DomainUsageParams) DomainUsageReport {
 				entry = &DomainUsageEntry{
 					Domain:   domain,
 					LastNode: st.LastNode,
+					LastRule: st.LastRule,
 					Direct:   st.Direct,
 				}
 				agg[domain] = entry
@@ -1053,7 +1462,12 @@ func (s *usageStore) QueryDomains(params DomainUsageParams) DomainUsageReport {
 				if st.LastNode != "" {
 					entry.LastNode = st.LastNode
 				}
+				if st.LastRule != "" {
+					entry.LastRule = st.LastRule
+				}
 				entry.Direct = st.Direct
+			} else if entry.LastRule == "" && st.LastRule != "" {
+				entry.LastRule = st.LastRule
 			}
 		}
 	}
@@ -1080,6 +1494,7 @@ func (s *usageStore) QueryDomains(params DomainUsageParams) DomainUsageReport {
 
 	domains := make([]DomainUsageEntry, 0, len(agg))
 	for _, entry := range agg {
+		entry.ActiveConnections = activeByDomain[entry.Domain]
 		domains = append(domains, *entry)
 	}
 	slices.SortFunc(domains, func(a, b DomainUsageEntry) int {
@@ -1090,6 +1505,21 @@ func (s *usageStore) QueryDomains(params DomainUsageParams) DomainUsageReport {
 	})
 	if params.Limit > 0 && len(domains) > params.Limit {
 		domains = domains[:params.Limit]
+	}
+
+	var liveConns []LiveConnectionAudit
+	if domainFilter != "" || params.IncludeLive {
+		for _, conn := range live {
+			if domainFilter != "" {
+				if conn.Host != domainFilter {
+					continue
+				}
+			} else if !params.IncludeDirect && statistic.IsDirect(conn.Node) {
+				continue
+			}
+			liveConns = append(liveConns, conn)
+		}
+		liveConns = sortAndCapLiveConnections(liveConns)
 	}
 
 	return DomainUsageReport{
@@ -1103,6 +1533,7 @@ func (s *usageStore) QueryDomains(params DomainUsageParams) DomainUsageReport {
 		StorageBytes:     s.storageBytesLocked(),
 		Domains:          domains,
 		Series:           series,
+		LiveConnections:  liveConns,
 	}
 }
 

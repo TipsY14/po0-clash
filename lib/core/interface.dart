@@ -81,6 +81,7 @@ mixin CoreInterface {
   Future<NodeUsageReport> getNodeUsage({
     NodeUsageRange range = NodeUsageRange.day24h,
     bool includeDirect = false,
+    bool includeLive = false,
     String? node,
     int? limit,
   });
@@ -90,6 +91,7 @@ mixin CoreInterface {
   Future<DomainUsageReport> getDomainUsage({
     NodeUsageRange range = NodeUsageRange.day24h,
     bool includeDirect = false,
+    bool includeLive = false,
     String? domain,
     int? limit,
   });
@@ -408,6 +410,7 @@ abstract class CoreHandlerInterface with CoreInterface {
   Future<NodeUsageReport> getNodeUsage({
     NodeUsageRange range = NodeUsageRange.day24h,
     bool includeDirect = false,
+    bool includeLive = false,
     String? node,
     int? limit,
   }) async {
@@ -416,6 +419,7 @@ abstract class CoreHandlerInterface with CoreInterface {
       arguments: {
         'range': range.wireValue,
         'includeDirect': includeDirect,
+        if (includeLive) 'includeLive': true,
         if (node != null && node.isNotEmpty) 'node': node,
         if (limit != null && limit > 0) 'limit': limit,
       },
@@ -443,6 +447,7 @@ abstract class CoreHandlerInterface with CoreInterface {
   Future<DomainUsageReport> getDomainUsage({
     NodeUsageRange range = NodeUsageRange.day24h,
     bool includeDirect = false,
+    bool includeLive = false,
     String? domain,
     int? limit,
   }) async {
@@ -451,6 +456,7 @@ abstract class CoreHandlerInterface with CoreInterface {
       arguments: {
         'range': range.wireValue,
         'includeDirect': includeDirect,
+        if (includeLive) 'includeLive': true,
         if (domain != null && domain.isNotEmpty) 'domain': domain,
         if (limit != null && limit > 0) 'limit': limit,
       },

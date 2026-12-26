@@ -543,5 +543,82 @@ void main() {
       expect(state.selectedDomainReport, isNull);
       verify(() => mockCore.clearDomainUsage(domain: 'github.com')).called(1);
     });
+
+    test(
+      'activeLiveConnections follows dimension and selected report',
+      () async {
+        const nodeLive = LiveConnectionAudit(
+          id: 'n1',
+          host: 'github.com',
+          node: 'HK-01',
+          rule: 'DOMAIN-SUFFIX',
+          rulePayload: 'github.com',
+          up: 10,
+          down: 20,
+        );
+        const domainLive = LiveConnectionAudit(
+          id: 'd1',
+          host: 'api.openai.com',
+          node: 'US-02',
+          rule: 'GEOIP',
+          rulePayload: 'US',
+          up: 30,
+          down: 40,
+        );
+        const selectedNodeWithLive = NodeUsageReport(
+          range: NodeUsageRange.day24h,
+          bucket: 'hour',
+          liveConnections: [nodeLive],
+        );
+        const selectedDomainWithLive = DomainUsageReport(
+          range: NodeUsageRange.day24h,
+          bucket: 'hour',
+          liveConnections: [domainLive],
+        );
+
+        when(
+          () => mockCore.getNodeUsage(
+            range: NodeUsageRange.day24h,
+            includeDirect: false,
+            node: 'HK-01',
+          ),
+        ).thenAnswer((_) async => selectedNodeWithLive);
+        when(
+          () => mockCore.getDomainUsage(
+            range: NodeUsageRange.day24h,
+            includeDirect: false,
+          ),
+        ).thenAnswer((_) async => sampleDomainReport);
+        when(
+          () => mockCore.getDomainUsage(
+            range: NodeUsageRange.day24h,
+            includeDirect: false,
+            domain: 'api.openai.com',
+          ),
+        ).thenAnswer((_) async => selectedDomainWithLive);
+
+        final notifier = container.read(nodeUsageProvider.notifier);
+        expect(
+          container.read(nodeUsageProvider).activeLiveConnections,
+          isEmpty,
+        );
+
+        await notifier.selectNode('HK-01');
+        expect(container.read(nodeUsageProvider).activeLiveConnections, [
+          nodeLive,
+        ]);
+
+        await notifier.setDimension(UsageDimension.domains);
+        expect(
+          container.read(nodeUsageProvider).activeLiveConnections,
+          isEmpty,
+        );
+
+        await notifier.selectDomain('api.openai.com');
+        expect(container.read(nodeUsageProvider).activeLiveConnections, [
+          domainLive,
+        ]);
+      },
+    );
   });
 }

@@ -56,7 +56,8 @@ class NodeUsageViewState {
               .where(
                 (entry) =>
                     entry.domain.toLowerCase().contains(needle) ||
-                    entry.lastNode.toLowerCase().contains(needle),
+                    entry.lastNode.toLowerCase().contains(needle) ||
+                    entry.lastRule.toLowerCase().contains(needle),
               )
               .toList();
     items.sort((a, b) => _compareDomainEntries(a, b, sort));
@@ -72,6 +73,13 @@ class NodeUsageViewState {
   UsageReportSummary get activeSummary => switch (dimension) {
     UsageDimension.nodes => selectedNodeReport ?? report,
     UsageDimension.domains => selectedDomainReport ?? domainReport,
+  };
+
+  List<LiveConnectionAudit> get activeLiveConnections => switch (dimension) {
+    UsageDimension.nodes =>
+      selectedNodeReport?.liveConnections ?? report.liveConnections,
+    UsageDimension.domains =>
+      selectedDomainReport?.liveConnections ?? domainReport.liveConnections,
   };
 
   NodeUsageViewState copyWith({

@@ -68,6 +68,7 @@ type ClearNodeUsageParams struct {
 type NodeUsageParams struct {
 	Range         string `json:"range"`
 	IncludeDirect bool   `json:"includeDirect"`
+	IncludeLive   bool   `json:"includeLive,omitempty"`
 	Node          string `json:"node"`
 	Limit         int    `json:"limit"`
 }
@@ -75,6 +76,7 @@ type NodeUsageParams struct {
 type DomainUsageParams struct {
 	Range         string `json:"range"`
 	IncludeDirect bool   `json:"includeDirect"`
+	IncludeLive   bool   `json:"includeLive,omitempty"`
 	Domain        string `json:"domain"`
 	Limit         int    `json:"limit"`
 }
@@ -83,25 +85,44 @@ type ClearDomainUsageParams struct {
 	Domain string `json:"domain"`
 }
 
+type LiveConnectionAudit struct {
+	ID          string   `json:"id"`
+	Host        string   `json:"host"`
+	DstPort     string   `json:"dstPort,omitempty"`
+	Network     string   `json:"network,omitempty"`
+	Process     string   `json:"process,omitempty"`
+	Node        string   `json:"node"`
+	Chains      []string `json:"chains,omitempty"`
+	Rule        string   `json:"rule"`
+	RulePayload string   `json:"rulePayload,omitempty"`
+	Up          int64    `json:"up"`
+	Down        int64    `json:"down"`
+	Start       int64    `json:"start"`
+}
+
 type NodeUsageEntry struct {
-	Name        string `json:"name"`
-	Up          int64  `json:"up"`
-	Down        int64  `json:"down"`
-	Total       int64  `json:"total"`
-	Connections int64  `json:"connections"`
-	LastSeen    int64  `json:"lastSeen"`
-	Direct      bool   `json:"direct"`
+	Name              string   `json:"name"`
+	Up                int64    `json:"up"`
+	Down              int64    `json:"down"`
+	Total             int64    `json:"total"`
+	Connections       int64    `json:"connections"`
+	LastSeen          int64    `json:"lastSeen"`
+	Direct            bool     `json:"direct"`
+	ActiveConnections int      `json:"activeConnections"`
+	TopDomains        []string `json:"topDomains,omitempty"`
 }
 
 type DomainUsageEntry struct {
-	Domain      string `json:"domain"`
-	Up          int64  `json:"up"`
-	Down        int64  `json:"down"`
-	Total       int64  `json:"total"`
-	Connections int64  `json:"connections"`
-	LastSeen    int64  `json:"lastSeen"`
-	LastNode    string `json:"lastNode"`
-	Direct      bool   `json:"direct"`
+	Domain            string `json:"domain"`
+	Up                int64  `json:"up"`
+	Down              int64  `json:"down"`
+	Total             int64  `json:"total"`
+	Connections       int64  `json:"connections"`
+	LastSeen          int64  `json:"lastSeen"`
+	LastNode          string `json:"lastNode"`
+	LastRule          string `json:"lastRule,omitempty"`
+	Direct            bool   `json:"direct"`
+	ActiveConnections int    `json:"activeConnections"`
 }
 
 type UsageSeriesPoint struct {
@@ -112,29 +133,31 @@ type UsageSeriesPoint struct {
 }
 
 type NodeUsageReport struct {
-	Range            string             `json:"range"`
-	Bucket           string             `json:"bucket"`
-	From             int64              `json:"from"`
-	To               int64              `json:"to"`
-	TotalUp          int64              `json:"totalUp"`
-	TotalDown        int64              `json:"totalDown"`
-	TotalConnections int64              `json:"totalConnections"`
-	StorageBytes     int64              `json:"storageBytes"`
-	Nodes            []NodeUsageEntry   `json:"nodes"`
-	Series           []UsageSeriesPoint `json:"series"`
+	Range            string                `json:"range"`
+	Bucket           string                `json:"bucket"`
+	From             int64                 `json:"from"`
+	To               int64                 `json:"to"`
+	TotalUp          int64                 `json:"totalUp"`
+	TotalDown        int64                 `json:"totalDown"`
+	TotalConnections int64                 `json:"totalConnections"`
+	StorageBytes     int64                 `json:"storageBytes"`
+	Nodes            []NodeUsageEntry      `json:"nodes"`
+	Series           []UsageSeriesPoint    `json:"series"`
+	LiveConnections  []LiveConnectionAudit `json:"liveConnections,omitempty"`
 }
 
 type DomainUsageReport struct {
-	Range            string             `json:"range"`
-	Bucket           string             `json:"bucket"`
-	From             int64              `json:"from"`
-	To               int64              `json:"to"`
-	TotalUp          int64              `json:"totalUp"`
-	TotalDown        int64              `json:"totalDown"`
-	TotalConnections int64              `json:"totalConnections"`
-	StorageBytes     int64              `json:"storageBytes"`
-	Domains          []DomainUsageEntry `json:"domains"`
-	Series           []UsageSeriesPoint `json:"series"`
+	Range            string                `json:"range"`
+	Bucket           string                `json:"bucket"`
+	From             int64                 `json:"from"`
+	To               int64                 `json:"to"`
+	TotalUp          int64                 `json:"totalUp"`
+	TotalDown        int64                 `json:"totalDown"`
+	TotalConnections int64                 `json:"totalConnections"`
+	StorageBytes     int64                 `json:"storageBytes"`
+	Domains          []DomainUsageEntry    `json:"domains"`
+	Series           []UsageSeriesPoint    `json:"series"`
+	LiveConnections  []LiveConnectionAudit `json:"liveConnections,omitempty"`
 }
 
 type Traffic struct {

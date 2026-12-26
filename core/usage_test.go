@@ -1,11 +1,13 @@
 package main
 
 import (
+	"compress/gzip"
 	"encoding/json"
 	"fmt"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -218,7 +220,7 @@ func TestUsageBucketCapsMergeIntoOther(t *testing.T) {
 	}
 	for i := 1; i <= 80; i++ {
 		domain := fmt.Sprintf("d%03d.example.com", i)
-		store.addDomainDeltaLocked(hourTS, domain, "HK-01", int64(i), int64(i*2), 1, base.Unix(), i%2 == 0)
+		store.addDomainDeltaLocked(hourTS, domain, "HK-01", "DOMAIN-SUFFIX,example.com", int64(i), int64(i*2), 1, base.Unix(), i%2 == 0)
 	}
 	dayTS := utcDayTS(base.Add(-10 * 24 * time.Hour))
 	dailyDomains := make(map[string]*domainBucketStat, 220)
@@ -412,12 +414,21 @@ func TestUsageHTTPRoutesAndRPC(t *testing.T) {
 	store.RecordJoin(newUsageTestTracker("JP-01", "google.com", 100, 300))
 	store.RecordJoin(newUsageTestTracker("DIRECT", "lan.local", 50, 50))
 
+	liveHK := newUsageTestTracker("HK 01", "api.github.com", 120, 480)
+	liveHK.info.Metadata.NetWork = constant.TCP
+	liveHK.info.Metadata.Process = "curl"
+	liveHK.info.Rule = "DOMAIN-SUFFIX"
+	liveHK.info.RulePayload = "github.com"
+	store.rangeActive = func(fn func(statistic.Tracker) bool) {
+		fn(liveHK)
+	}
+
 	r := chi.NewRouter()
 	registerUsageRoutes(r)
 
 	// GET /traffic/nodes
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/traffic/nodes?range=24h&limit=1", nil)
+	req := httptest.NewRequest(http.MethodGet, "/traffic/nodes?range=24h&limit=1&includeLive=true", nil)
 	r.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /traffic/nodes status = %d", rec.Code)
@@ -428,6 +439,40 @@ func TestUsageHTTPRoutesAndRPC(t *testing.T) {
 	}
 	if len(nodesRep.Nodes) != 1 || nodesRep.Nodes[0].Name != "HK 01" || nodesRep.TotalUp != 300 || nodesRep.TotalDown != 1100 {
 		t.Fatalf("unexpected GET /traffic/nodes body: %+v", nodesRep)
+	}
+	if len(nodesRep.LiveConnections) != 1 || nodesRep.LiveConnections[0].Process != "curl" {
+		t.Fatalf("expected live connections when includeLive=true, got %+v", nodesRep.LiveConnections)
+	}
+
+	// GET /traffic/nodes/{name}/connections
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/traffic/nodes/HK%2001/connections", nil)
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /traffic/nodes/{name}/connections status = %d", rec.Code)
+	}
+	var nodeConnsResp struct {
+		Node        string                `json:"node"`
+		Count       int                   `json:"count"`
+		Connections []LiveConnectionAudit `json:"connections"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &nodeConnsResp); err != nil {
+		t.Fatalf("decode node connections: %v", err)
+	}
+	if nodeConnsResp.Node != "HK 01" || nodeConnsResp.Count != 1 || len(nodeConnsResp.Connections) != 1 {
+		t.Fatalf("unexpected node connections payload: %+v", nodeConnsResp)
+	}
+	c := nodeConnsResp.Connections[0]
+	if c.Host != "api.github.com" || c.DstPort != "443" || c.Network != "tcp" || c.Process != "curl" || c.Rule != "DOMAIN-SUFFIX" || c.RulePayload != "github.com" {
+		t.Fatalf("unexpected live connection audit fields: %+v", c)
+	}
+
+	// Empty node connections returns empty array, not null.
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/traffic/nodes/JP-01/connections", nil)
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"connections":[]`) {
+		t.Fatalf("expected empty connections array, status=%d body=%s", rec.Code, rec.Body.String())
 	}
 
 	// GET /traffic/nodes/{name} with URL-escaped space
@@ -517,5 +562,168 @@ func TestUsageHTTPRoutesAndRPC(t *testing.T) {
 	}
 	if rep := store.QueryDomains(DomainUsageParams{Range: "24h", IncludeDirect: true}); len(rep.Domains) != 0 {
 		t.Fatalf("expected no domains after DELETE /traffic/domains, got %+v", rep.Domains)
+	}
+}
+
+func TestUsageLiveConnectionsRuleAuditAndTopDomains(t *testing.T) {
+	base := time.Date(2025, 3, 12, 10, 0, 0, 0, time.UTC)
+	store, _, active := newTestUsageStore(t, base)
+
+	var liveList []statistic.Tracker
+	store.rangeActive = func(fn func(statistic.Tracker) bool) {
+		for _, tr := range liveList {
+			if !fn(tr) {
+				return
+			}
+		}
+	}
+
+	makeTracker := func(node, host, rule, payload, proc string, up, down int64) *usageTestTracker {
+		tr := newUsageTestTracker(node, host, up, down)
+		tr.info.Metadata.NetWork = constant.TCP
+		tr.info.Metadata.Process = proc
+		tr.info.Rule = rule
+		tr.info.RulePayload = payload
+		active[tr.ID()] = true
+		store.RecordJoin(tr)
+		return tr
+	}
+
+	t1 := makeTracker("HK-01", "d1.com", "DOMAIN-SUFFIX", "d1.com", "chrome", 100, 900)
+	t2 := makeTracker("HK-01", "d2.com", "GEOIP", "US", "firefox", 500, 1500)
+	t3 := makeTracker("HK-01", "d3.com", "MATCH", "", "ssh", 50, 150)
+	makeTracker("HK-01", "d4.com", "DOMAIN", "d4.com", "curl", 10, 20)
+	tDirect := makeTracker("DIRECT", "lan.local", "IP-CIDR", "192.168.0.0/16", "ping", 9000, 9000)
+	liveList = []statistic.Tracker{t1, t2, t3, tDirect}
+
+	// Default node report omits liveConnections, populates activeConnections & topDomains (max 3).
+	rep := store.QueryNodes(NodeUsageParams{Range: "24h"})
+	if len(rep.LiveConnections) != 0 {
+		t.Fatalf("expected no liveConnections by default, got %d", len(rep.LiveConnections))
+	}
+	if len(rep.Nodes) != 1 || rep.Nodes[0].ActiveConnections != 3 {
+		t.Fatalf("unexpected activeConnections: %+v", rep.Nodes)
+	}
+	wantTop := []string{"d2.com", "d1.com", "d3.com"}
+	if len(rep.Nodes[0].TopDomains) != 3 ||
+		rep.Nodes[0].TopDomains[0] != wantTop[0] ||
+		rep.Nodes[0].TopDomains[1] != wantTop[1] ||
+		rep.Nodes[0].TopDomains[2] != wantTop[2] {
+		t.Fatalf("topDomains = %v, want %v", rep.Nodes[0].TopDomains, wantTop)
+	}
+
+	// Querying a specific node populates liveConnections sorted desc by up+down.
+	nodeRep := store.QueryNodes(NodeUsageParams{Range: "24h", Node: "HK-01"})
+	if len(nodeRep.LiveConnections) != 3 {
+		t.Fatalf("expected 3 live connections for HK-01, got %d", len(nodeRep.LiveConnections))
+	}
+	if nodeRep.LiveConnections[0].Host != "d2.com" || nodeRep.LiveConnections[1].Host != "d1.com" || nodeRep.LiveConnections[2].Host != "d3.com" {
+		t.Fatalf("unexpected live connection sort order: %+v", nodeRep.LiveConnections)
+	}
+
+	// Domain report tracks lastRule and activeConnections, and populates liveConnections on domain filter.
+	domRep := store.QueryDomains(DomainUsageParams{Range: "24h", Domain: "d2.com"})
+	if len(domRep.Domains) != 1 || domRep.Domains[0].LastRule != "GEOIP,US" || domRep.Domains[0].ActiveConnections != 1 {
+		t.Fatalf("unexpected domain entry: %+v", domRep.Domains)
+	}
+	if len(domRep.LiveConnections) != 1 || domRep.LiveConnections[0].Rule != "GEOIP" || domRep.LiveConnections[0].RulePayload != "US" {
+		t.Fatalf("unexpected domain liveConnections: %+v", domRep.LiveConnections)
+	}
+
+	// MATCH with empty payload formats without trailing comma.
+	matchRep := store.QueryDomains(DomainUsageParams{Range: "24h", Domain: "d3.com"})
+	if len(matchRep.Domains) != 1 || matchRep.Domains[0].LastRule != "MATCH" {
+		t.Fatalf("expected LastRule=MATCH, got %+v", matchRep.Domains)
+	}
+
+	// Cap liveConnections at 100.
+	liveList = make([]statistic.Tracker, 0, 120)
+	for i := 0; i < 120; i++ {
+		tr := newUsageTestTracker("HK-01", fmt.Sprintf("cap-%03d.test", i), int64(i), int64(i*2))
+		liveList = append(liveList, tr)
+	}
+	capped := store.QueryNodes(NodeUsageParams{Range: "24h", Node: "HK-01"})
+	if len(capped.LiveConnections) != usageMaxLiveConnections {
+		t.Fatalf("liveConnections len = %d, want %d", len(capped.LiveConnections), usageMaxLiveConnections)
+	}
+	if capped.LiveConnections[0].Host != "cap-119.test" {
+		t.Fatalf("expected highest traffic connection first, got %+v", capped.LiveConnections[0])
+	}
+}
+
+func TestUsageGzipPersistenceAndLegacyMigration(t *testing.T) {
+	base := time.Date(2025, 3, 15, 12, 0, 0, 0, time.UTC)
+	dir := t.TempDir()
+
+	// Seed legacy uncompressed node_usage.json.
+	hourTS := utcHourTS(base)
+	legacyPayload := fmt.Sprintf(
+		`{"version":1,"hourly":{"%d":{"HK-01":{"up":100,"down":400,"connections":2,"lastSeen":%d}}},"daily":{},"domainHourly":{"%d":{"github.com":{"up":100,"down":400,"connections":2,"lastSeen":%d,"lastNode":"HK-01"}}}}`,
+		hourTS, base.Unix(), hourTS, base.Unix(),
+	)
+	legacyPath := filepath.Join(dir, usageLegacyFileName)
+	if err := os.WriteFile(legacyPath, []byte(legacyPayload), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	store := newUsageStore()
+	store.now = func() time.Time { return base }
+	store.isActive = func(string) bool { return false }
+	store.Init(dir)
+
+	rep := store.QueryNodes(NodeUsageParams{Range: "24h"})
+	if rep.TotalUp != 100 || rep.TotalDown != 400 {
+		t.Fatalf("failed to load legacy file: %+v", rep)
+	}
+
+	// Trigger a write and shutdown to persist gzip file and remove legacy file.
+	tr := newUsageTestTracker("HK-01", "openai.com", 50, 150)
+	tr.info.Rule = "DOMAIN-SUFFIX"
+	tr.info.RulePayload = "openai.com"
+	store.RecordJoin(tr)
+	store.Shutdown()
+
+	gzPath := filepath.Join(dir, usageFileName)
+	info, err := os.Stat(gzPath)
+	if err != nil || info.Size() == 0 {
+		t.Fatalf("expected non-empty gzip file, err=%v", err)
+	}
+	if _, err := os.Stat(legacyPath); !os.IsNotExist(err) {
+		t.Fatalf("expected legacy file to be removed after gzip save, err=%v", err)
+	}
+
+	// Verify file is valid gzip containing compact JSON keys.
+	f, err := os.Open(gzPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		t.Fatalf("expected valid gzip stream: %v", err)
+	}
+	defer func() { _ = gz.Close() }()
+	var rawMap map[string]any
+	if err := json.NewDecoder(gz).Decode(&rawMap); err != nil {
+		t.Fatalf("decode compact json: %v", err)
+	}
+	if _, ok := rawMap["nh"]; !ok {
+		t.Fatalf("expected compact key 'nh' in persisted gzip JSON: %+v", rawMap)
+	}
+
+	// Reload from .json.gz and verify lastRule and storageBytes.
+	store2 := newUsageStore()
+	store2.now = func() time.Time { return base.Add(5 * time.Minute) }
+	store2.isActive = func(string) bool { return false }
+	store2.Init(dir)
+	defer store2.Shutdown()
+
+	reloadedNodes := store2.QueryNodes(NodeUsageParams{Range: "24h"})
+	if reloadedNodes.TotalUp != 150 || reloadedNodes.TotalDown != 550 || reloadedNodes.StorageBytes != info.Size() {
+		t.Fatalf("unexpected reloaded nodes report: %+v (want storageBytes=%d)", reloadedNodes, info.Size())
+	}
+	reloadedDomains := store2.QueryDomains(DomainUsageParams{Range: "24h", Domain: "openai.com"})
+	if len(reloadedDomains.Domains) != 1 || reloadedDomains.Domains[0].LastRule != "DOMAIN-SUFFIX,openai.com" {
+		t.Fatalf("expected lastRule to survive gzip reload, got %+v", reloadedDomains.Domains)
 	}
 }

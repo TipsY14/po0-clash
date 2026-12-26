@@ -366,9 +366,28 @@ void main() {
         connections: 18,
         lastSeen: 1735186750,
         lastNode: 'HK-01',
+        lastRule: 'DOMAIN-SUFFIX,github.com',
         direct: false,
+        activeConnections: 2,
       );
       expect(entry.total, 10000);
+
+      const live = LiveConnectionAudit(
+        id: 'conn-1',
+        host: 'github.com',
+        dstPort: '443',
+        network: 'tcp',
+        process: 'curl',
+        node: 'HK-01',
+        chains: ['HK-01', 'Proxy'],
+        rule: 'DOMAIN-SUFFIX',
+        rulePayload: 'github.com',
+        up: 200,
+        down: 800,
+        start: 1735186700,
+      );
+      expect(live.total, 1000);
+      expect(live.formattedRule, 'DOMAIN-SUFFIX,github.com');
 
       const report = DomainUsageReport(
         range: NodeUsageRange.days30d,
@@ -383,6 +402,7 @@ void main() {
         series: [
           NodeUsageBucket(ts: 1000, up: 1000, down: 9000, connections: 18),
         ],
+        liveConnections: [live],
       );
 
       final decoded = DomainUsageReport.fromJson(
@@ -392,6 +412,86 @@ void main() {
       expect(decoded.hashCode, report.hashCode);
       expect(decoded.domains.single, entry);
       expect(decoded.domains.single.hashCode, entry.hashCode);
+      expect(decoded.liveConnections.single, live);
+      expect(decoded.liveConnections.single.hashCode, live.hashCode);
+    });
+  });
+
+  group('LiveConnectionAudit and live usage fields', () {
+    test('formats rule without payload and parses node topDomains/live', () {
+      const matchConn = LiveConnectionAudit(
+        id: 'conn-2',
+        host: 'example.com',
+        node: 'JP-01',
+        rule: 'MATCH',
+      );
+      expect(matchConn.formattedRule, 'MATCH');
+      expect(matchConn.total, 0);
+
+      final report = NodeUsageReport.fromJson(const {
+        'range': '24h',
+        'bucket': 'hour',
+        'nodes': [
+          {
+            'name': 'HK-01',
+            'up': 100,
+            'down': 400,
+            'connections': 3,
+            'activeConnections': 2,
+            'topDomains': ['github.com', 'openai.com'],
+          },
+        ],
+        'liveConnections': [
+          {
+            'id': 'c1',
+            'host': 'github.com',
+            'dstPort': '443',
+            'network': 'tcp',
+            'process': 'chrome',
+            'node': 'HK-01',
+            'chains': ['HK-01', 'Proxy'],
+            'rule': 'DOMAIN-SUFFIX',
+            'rulePayload': 'github.com',
+            'up': 10,
+            'down': 90,
+            'start': 1735100400,
+          },
+        ],
+      });
+
+      expect(report.nodes.single.activeConnections, 2);
+      expect(report.nodes.single.topDomains, ['github.com', 'openai.com']);
+      expect(report.liveConnections, hasLength(1));
+      expect(report.liveConnections.single.total, 100);
+      expect(
+        report.liveConnections.single.formattedRule,
+        'DOMAIN-SUFFIX,github.com',
+      );
+
+      final roundTripped = NodeUsageReport.fromJson(
+        jsonDecode(jsonEncode(report.toJson())) as Map<String, dynamic>,
+      );
+      expect(roundTripped, report);
+      expect(roundTripped.hashCode, report.hashCode);
+    });
+
+    test('RPC forwards includeLive when true', () async {
+      final stub = _StubCoreHandler()..nextResult = const <String, dynamic>{};
+      final controller = CoreController.scoped(stub);
+
+      await controller.getNodeUsage(includeLive: true);
+      expect(stub.lastArguments, {
+        'range': '24h',
+        'includeDirect': false,
+        'includeLive': true,
+      });
+
+      await controller.getDomainUsage(includeLive: true);
+      expect(stub.lastArguments, {
+        'range': '24h',
+        'includeDirect': false,
+        'includeLive': true,
+      });
     });
   });
 }

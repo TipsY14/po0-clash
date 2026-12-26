@@ -36,6 +36,7 @@ abstract interface class UsageReportSummary {
   int get totalConnections;
   int get storageBytes;
   List<NodeUsageBucket> get series;
+  List<LiveConnectionAudit> get liveConnections;
 }
 
 int _asInt(Object? value) {
@@ -65,6 +66,129 @@ String _asString(Object? value) {
   return '';
 }
 
+List<String> _asStringList(Object? value) {
+  if (value is! List) {
+    return const [];
+  }
+  return value.whereType<String>().toList(growable: false);
+}
+
+List<LiveConnectionAudit> _asLiveConnectionList(Object? value) {
+  if (value is! List) {
+    return const [];
+  }
+  return value
+      .whereType<Map>()
+      .map(
+        (item) => LiveConnectionAudit.fromJson(Map<String, dynamic>.from(item)),
+      )
+      .toList(growable: false);
+}
+
+class LiveConnectionAudit {
+  final String id;
+  final String host;
+  final String dstPort;
+  final String network;
+  final String process;
+  final String node;
+  final List<String> chains;
+  final String rule;
+  final String rulePayload;
+  final int up;
+  final int down;
+  final int start;
+
+  const LiveConnectionAudit({
+    required this.id,
+    required this.host,
+    this.dstPort = '',
+    this.network = '',
+    this.process = '',
+    required this.node,
+    this.chains = const [],
+    this.rule = '',
+    this.rulePayload = '',
+    this.up = 0,
+    this.down = 0,
+    this.start = 0,
+  });
+
+  int get total => up + down;
+
+  String get formattedRule => rulePayload.isEmpty ? rule : '$rule,$rulePayload';
+
+  factory LiveConnectionAudit.fromJson(Map<String, dynamic> json) {
+    return LiveConnectionAudit(
+      id: _asString(json['id']),
+      host: _asString(json['host']),
+      dstPort: _asString(json['dstPort']),
+      network: _asString(json['network']),
+      process: _asString(json['process']),
+      node: _asString(json['node']),
+      chains: _asStringList(json['chains']),
+      rule: _asString(json['rule']),
+      rulePayload: _asString(json['rulePayload']),
+      up: _asInt(json['up']),
+      down: _asInt(json['down']),
+      start: _asInt(json['start']),
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'host': host,
+      if (dstPort.isNotEmpty) 'dstPort': dstPort,
+      if (network.isNotEmpty) 'network': network,
+      if (process.isNotEmpty) 'process': process,
+      'node': node,
+      if (chains.isNotEmpty) 'chains': chains,
+      'rule': rule,
+      if (rulePayload.isNotEmpty) 'rulePayload': rulePayload,
+      'up': up,
+      'down': down,
+      'start': start,
+    };
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) {
+      return true;
+    }
+    return other is LiveConnectionAudit &&
+        other.id == id &&
+        other.host == host &&
+        other.dstPort == dstPort &&
+        other.network == network &&
+        other.process == process &&
+        other.node == node &&
+        listEquals(other.chains, chains) &&
+        other.rule == rule &&
+        other.rulePayload == rulePayload &&
+        other.up == up &&
+        other.down == down &&
+        other.start == start;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    host,
+    dstPort,
+    network,
+    process,
+    node,
+    Object.hashAll(chains),
+    rule,
+    rulePayload,
+    up,
+    down,
+    start,
+  );
+}
+
 class NodeUsageEntry {
   final String name;
   final int up;
@@ -73,6 +197,8 @@ class NodeUsageEntry {
   final int connections;
   final int lastSeen;
   final bool direct;
+  final int activeConnections;
+  final List<String> topDomains;
 
   const NodeUsageEntry({
     required this.name,
@@ -82,6 +208,8 @@ class NodeUsageEntry {
     this.connections = 0,
     this.lastSeen = 0,
     this.direct = false,
+    this.activeConnections = 0,
+    this.topDomains = const [],
   }) : total = total ?? up + down;
 
   factory NodeUsageEntry.fromJson(Map<String, dynamic> json) {
@@ -96,6 +224,8 @@ class NodeUsageEntry {
       connections: _asInt(json['connections']),
       lastSeen: _asInt(json['lastSeen']),
       direct: _asBool(json['direct']),
+      activeConnections: _asInt(json['activeConnections']),
+      topDomains: _asStringList(json['topDomains']),
     );
   }
 
@@ -108,6 +238,8 @@ class NodeUsageEntry {
       'connections': connections,
       'lastSeen': lastSeen,
       'direct': direct,
+      'activeConnections': activeConnections,
+      if (topDomains.isNotEmpty) 'topDomains': topDomains,
     };
   }
 
@@ -123,12 +255,23 @@ class NodeUsageEntry {
         other.total == total &&
         other.connections == connections &&
         other.lastSeen == lastSeen &&
-        other.direct == direct;
+        other.direct == direct &&
+        other.activeConnections == activeConnections &&
+        listEquals(other.topDomains, topDomains);
   }
 
   @override
-  int get hashCode =>
-      Object.hash(name, up, down, total, connections, lastSeen, direct);
+  int get hashCode => Object.hash(
+    name,
+    up,
+    down,
+    total,
+    connections,
+    lastSeen,
+    direct,
+    activeConnections,
+    Object.hashAll(topDomains),
+  );
 }
 
 class DomainUsageEntry {
@@ -139,7 +282,9 @@ class DomainUsageEntry {
   final int connections;
   final int lastSeen;
   final String lastNode;
+  final String lastRule;
   final bool direct;
+  final int activeConnections;
 
   const DomainUsageEntry({
     required this.domain,
@@ -149,7 +294,9 @@ class DomainUsageEntry {
     this.connections = 0,
     this.lastSeen = 0,
     this.lastNode = '',
+    this.lastRule = '',
     this.direct = false,
+    this.activeConnections = 0,
   }) : total = total ?? up + down;
 
   factory DomainUsageEntry.fromJson(Map<String, dynamic> json) {
@@ -164,7 +311,9 @@ class DomainUsageEntry {
       connections: _asInt(json['connections']),
       lastSeen: _asInt(json['lastSeen']),
       lastNode: _asString(json['lastNode']),
+      lastRule: _asString(json['lastRule']),
       direct: _asBool(json['direct']),
+      activeConnections: _asInt(json['activeConnections']),
     );
   }
 
@@ -177,7 +326,9 @@ class DomainUsageEntry {
       'connections': connections,
       'lastSeen': lastSeen,
       'lastNode': lastNode,
+      if (lastRule.isNotEmpty) 'lastRule': lastRule,
       'direct': direct,
+      'activeConnections': activeConnections,
     };
   }
 
@@ -194,7 +345,9 @@ class DomainUsageEntry {
         other.connections == connections &&
         other.lastSeen == lastSeen &&
         other.lastNode == lastNode &&
-        other.direct == direct;
+        other.lastRule == lastRule &&
+        other.direct == direct &&
+        other.activeConnections == activeConnections;
   }
 
   @override
@@ -206,7 +359,9 @@ class DomainUsageEntry {
     connections,
     lastSeen,
     lastNode,
+    lastRule,
     direct,
+    activeConnections,
   );
 }
 
@@ -274,6 +429,8 @@ class NodeUsageReport implements UsageReportSummary {
   final List<NodeUsageEntry> nodes;
   @override
   final List<NodeUsageBucket> series;
+  @override
+  final List<LiveConnectionAudit> liveConnections;
 
   const NodeUsageReport({
     this.range = NodeUsageRange.day24h,
@@ -286,6 +443,7 @@ class NodeUsageReport implements UsageReportSummary {
     this.storageBytes = 0,
     this.nodes = const [],
     this.series = const [],
+    this.liveConnections = const [],
   });
 
   @override
@@ -336,6 +494,7 @@ class NodeUsageReport implements UsageReportSummary {
       storageBytes: _asInt(json['storageBytes']),
       nodes: nodes,
       series: series,
+      liveConnections: _asLiveConnectionList(json['liveConnections']),
     );
   }
 
@@ -351,6 +510,8 @@ class NodeUsageReport implements UsageReportSummary {
       'storageBytes': storageBytes,
       'nodes': [for (final node in nodes) node.toJson()],
       'series': [for (final item in series) item.toJson()],
+      if (liveConnections.isNotEmpty)
+        'liveConnections': [for (final item in liveConnections) item.toJson()],
     };
   }
 
@@ -369,7 +530,8 @@ class NodeUsageReport implements UsageReportSummary {
         other.totalConnections == totalConnections &&
         other.storageBytes == storageBytes &&
         listEquals(other.nodes, nodes) &&
-        listEquals(other.series, series);
+        listEquals(other.series, series) &&
+        listEquals(other.liveConnections, liveConnections);
   }
 
   @override
@@ -384,6 +546,7 @@ class NodeUsageReport implements UsageReportSummary {
     storageBytes,
     Object.hashAll(nodes),
     Object.hashAll(series),
+    Object.hashAll(liveConnections),
   );
 }
 
@@ -407,6 +570,8 @@ class DomainUsageReport implements UsageReportSummary {
   final List<DomainUsageEntry> domains;
   @override
   final List<NodeUsageBucket> series;
+  @override
+  final List<LiveConnectionAudit> liveConnections;
 
   const DomainUsageReport({
     this.range = NodeUsageRange.day24h,
@@ -419,6 +584,7 @@ class DomainUsageReport implements UsageReportSummary {
     this.storageBytes = 0,
     this.domains = const [],
     this.series = const [],
+    this.liveConnections = const [],
   });
 
   @override
@@ -469,6 +635,7 @@ class DomainUsageReport implements UsageReportSummary {
       storageBytes: _asInt(json['storageBytes']),
       domains: domains,
       series: series,
+      liveConnections: _asLiveConnectionList(json['liveConnections']),
     );
   }
 
@@ -484,6 +651,8 @@ class DomainUsageReport implements UsageReportSummary {
       'storageBytes': storageBytes,
       'domains': [for (final item in domains) item.toJson()],
       'series': [for (final item in series) item.toJson()],
+      if (liveConnections.isNotEmpty)
+        'liveConnections': [for (final item in liveConnections) item.toJson()],
     };
   }
 
@@ -502,7 +671,8 @@ class DomainUsageReport implements UsageReportSummary {
         other.totalConnections == totalConnections &&
         other.storageBytes == storageBytes &&
         listEquals(other.domains, domains) &&
-        listEquals(other.series, series);
+        listEquals(other.series, series) &&
+        listEquals(other.liveConnections, liveConnections);
   }
 
   @override
@@ -517,5 +687,6 @@ class DomainUsageReport implements UsageReportSummary {
     storageBytes,
     Object.hashAll(domains),
     Object.hashAll(series),
+    Object.hashAll(liveConnections),
   );
 }

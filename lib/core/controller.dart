@@ -253,12 +253,14 @@ class CoreController {
   Future<NodeUsageReport> getNodeUsage({
     NodeUsageRange range = NodeUsageRange.day24h,
     bool includeDirect = false,
+    bool includeLive = false,
     String? node,
     int? limit,
   }) {
     return _interface.getNodeUsage(
       range: range,
       includeDirect: includeDirect,
+      includeLive: includeLive,
       node: node,
       limit: limit,
     );
@@ -271,12 +273,14 @@ class CoreController {
   Future<DomainUsageReport> getDomainUsage({
     NodeUsageRange range = NodeUsageRange.day24h,
     bool includeDirect = false,
+    bool includeLive = false,
     String? domain,
     int? limit,
   }) {
     return _interface.getDomainUsage(
       range: range,
       includeDirect: includeDirect,
+      includeLive: includeLive,
       domain: domain,
       limit: limit,
     );
