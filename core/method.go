@@ -283,6 +283,18 @@ var methodHandlers = map[CoreMethod]methodHandler{
 			response.success(handleClearEffect(*profileId))
 		})
 	}),
+	getNodeUsageMethod: withArguments(func(params *NodeUsageParams, response MethodResponse) {
+		response.success(handleGetNodeUsage(params))
+	}),
+	clearNodeUsageMethod: withArguments(func(params *ClearNodeUsageParams, response MethodResponse) {
+		response.success(handleClearNodeUsage(params))
+	}),
+	getDomainUsageMethod: withArguments(func(params *DomainUsageParams, response MethodResponse) {
+		response.success(handleGetDomainUsage(params))
+	}),
+	clearDomainUsageMethod: withArguments(func(params *ClearDomainUsageParams, response MethodResponse) {
+		response.success(handleClearDomainUsage(params))
+	}),
 }
 
 func registerMethod(method CoreMethod, handler methodHandler) {

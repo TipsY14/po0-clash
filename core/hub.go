@@ -44,6 +44,7 @@ func handleInitClash(params *InitParams) bool {
 	sdkVersion.Store(int32(params.Version))
 	constant.SetHomeDir(params.HomeDir)
 	initOwnership(params.HomeDir)
+	initUsageStore(params.HomeDir)
 	isInit.Store(true)
 	return true
 }
@@ -83,6 +84,7 @@ func handleShutdown() bool {
 	configMu.Lock()
 	isRunning.Store(false)
 	listener.StopListener()
+	shutdownUsageStore()
 	updater.StopGeoUpdater()
 	executor.Shutdown()
 	currentConfig = nil
@@ -777,6 +779,7 @@ func init() {
 		})
 	}
 	statistic.DefaultRequestNotify = func(c statistic.Tracker) {
+		recordUsageJoin(c)
 		if acceptsBulkEvents() {
 			sendMessage(requestMessage(c))
 		}

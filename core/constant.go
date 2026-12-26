@@ -61,6 +61,82 @@ type TestDelayParams struct {
 	Timeout   int64  `json:"timeout"`
 }
 
+type ClearNodeUsageParams struct {
+	Node string `json:"node"`
+}
+
+type NodeUsageParams struct {
+	Range         string `json:"range"`
+	IncludeDirect bool   `json:"includeDirect"`
+	Node          string `json:"node"`
+	Limit         int    `json:"limit"`
+}
+
+type DomainUsageParams struct {
+	Range         string `json:"range"`
+	IncludeDirect bool   `json:"includeDirect"`
+	Domain        string `json:"domain"`
+	Limit         int    `json:"limit"`
+}
+
+type ClearDomainUsageParams struct {
+	Domain string `json:"domain"`
+}
+
+type NodeUsageEntry struct {
+	Name        string `json:"name"`
+	Up          int64  `json:"up"`
+	Down        int64  `json:"down"`
+	Total       int64  `json:"total"`
+	Connections int64  `json:"connections"`
+	LastSeen    int64  `json:"lastSeen"`
+	Direct      bool   `json:"direct"`
+}
+
+type DomainUsageEntry struct {
+	Domain      string `json:"domain"`
+	Up          int64  `json:"up"`
+	Down        int64  `json:"down"`
+	Total       int64  `json:"total"`
+	Connections int64  `json:"connections"`
+	LastSeen    int64  `json:"lastSeen"`
+	LastNode    string `json:"lastNode"`
+	Direct      bool   `json:"direct"`
+}
+
+type UsageSeriesPoint struct {
+	TS          int64 `json:"ts"`
+	Up          int64 `json:"up"`
+	Down        int64 `json:"down"`
+	Connections int64 `json:"connections"`
+}
+
+type NodeUsageReport struct {
+	Range            string             `json:"range"`
+	Bucket           string             `json:"bucket"`
+	From             int64              `json:"from"`
+	To               int64              `json:"to"`
+	TotalUp          int64              `json:"totalUp"`
+	TotalDown        int64              `json:"totalDown"`
+	TotalConnections int64              `json:"totalConnections"`
+	StorageBytes     int64              `json:"storageBytes"`
+	Nodes            []NodeUsageEntry   `json:"nodes"`
+	Series           []UsageSeriesPoint `json:"series"`
+}
+
+type DomainUsageReport struct {
+	Range            string             `json:"range"`
+	Bucket           string             `json:"bucket"`
+	From             int64              `json:"from"`
+	To               int64              `json:"to"`
+	TotalUp          int64              `json:"totalUp"`
+	TotalDown        int64              `json:"totalDown"`
+	TotalConnections int64              `json:"totalConnections"`
+	StorageBytes     int64              `json:"storageBytes"`
+	Domains          []DomainUsageEntry `json:"domains"`
+	Series           []UsageSeriesPoint `json:"series"`
+}
+
 type Traffic struct {
 	Up   int64 `json:"up"`
 	Down int64 `json:"down"`
@@ -115,6 +191,10 @@ const (
 	getConfigMethod                CoreMethod = "getConfig"
 	clearEffectMethod              CoreMethod = "clearEffect"
 	convertShareLinksMethod        CoreMethod = "convertShareLinks"
+	getNodeUsageMethod             CoreMethod = "getNodeUsage"
+	clearNodeUsageMethod           CoreMethod = "clearNodeUsage"
+	getDomainUsageMethod           CoreMethod = "getDomainUsage"
+	clearDomainUsageMethod         CoreMethod = "clearDomainUsage"
 )
 
 type CoreMethod string
