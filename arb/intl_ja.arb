@@ -1165,5 +1165,9 @@
   "usageSelectedFilter": "選択中：{name}",
   "usageLastSeen": "最終確認 {time}",
   "usageConnectionsShort": "{count} 接続",
-  "usageErrorPrefix": "使用量の読み込みに失敗"
+  "usageErrorPrefix": "使用量の読み込みに失敗",
+  "usageActiveShort": "{count} アクティブ",
+  "usageLiveConnectionsTitle": "ライブ接続と適用ルール",
+  "usageNoLiveConnections": "現在アクティブな接続はありません",
+  "usageTopDomainsLabel": "上位ドメイン"
 }

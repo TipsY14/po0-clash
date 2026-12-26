@@ -210,6 +210,12 @@ class _NodeUsageViewState extends ConsumerState<NodeUsageView> {
                             bucket: summary.bucket,
                           ),
                         ),
+                        if (selectedTarget != null) ...[
+                          const SizedBox(height: 12),
+                          _LiveConnectionsCard(
+                            connections: state.activeLiveConnections,
+                          ),
+                        ],
                         const SizedBox(height: 16),
                         _FilterToolbar(
                           controller: _searchController,
@@ -300,6 +306,9 @@ class _NodeUsageViewState extends ConsumerState<NodeUsageView> {
                                 _UsageEntryTile(
                                   rank: i + 1,
                                   title: filteredNodes[i].name,
+                                  activeConnections:
+                                      filteredNodes[i].activeConnections,
+                                  topDomains: filteredNodes[i].topDomains,
                                   up: filteredNodes[i].up,
                                   down: filteredNodes[i].down,
                                   total: filteredNodes[i].total,
@@ -324,6 +333,9 @@ class _NodeUsageViewState extends ConsumerState<NodeUsageView> {
                                   rank: i + 1,
                                   title: filteredDomains[i].domain,
                                   lastNode: filteredDomains[i].lastNode,
+                                  lastRule: filteredDomains[i].lastRule,
+                                  activeConnections:
+                                      filteredDomains[i].activeConnections,
                                   up: filteredDomains[i].up,
                                   down: filteredDomains[i].down,
                                   total: filteredDomains[i].total,
@@ -716,6 +728,9 @@ class _UsageEntryTile extends StatelessWidget {
     required this.rank,
     required this.title,
     this.lastNode = '',
+    this.lastRule = '',
+    this.activeConnections = 0,
+    this.topDomains = const [],
     required this.up,
     required this.down,
     required this.total,
@@ -731,6 +746,9 @@ class _UsageEntryTile extends StatelessWidget {
   final int rank;
   final String title;
   final String lastNode;
+  final String lastRule;
+  final int activeConnections;
+  final List<String> topDomains;
   final int up;
   final int down;
   final int total;
@@ -796,10 +814,24 @@ class _UsageEntryTile extends StatelessWidget {
                         ),
                         if (direct)
                           GlassPill(label: 'DIRECT', color: scheme.secondary),
+                        if (activeConnections > 0)
+                          GlassPill(
+                            label: appLocalizations.usageActiveShort(
+                              activeConnections,
+                            ),
+                            color: scheme.primary,
+                            icon: Icons.bolt,
+                          ),
                         if (lastNode.isNotEmpty)
                           GlassPill(
                             label: lastNode,
                             color: scheme.onSurfaceVariant,
+                          ),
+                        if (lastRule.isNotEmpty)
+                          GlassPill(
+                            label: lastRule,
+                            color: scheme.secondary,
+                            icon: Icons.alt_route,
                           ),
                       ],
                     ),
@@ -872,6 +904,27 @@ class _UsageEntryTile extends StatelessWidget {
                           ),
                       ],
                     ),
+                    if (topDomains.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            appLocalizations.usageTopDomainsLabel,
+                            style: context.textTheme.labelSmall?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                          for (final domain in topDomains.take(3))
+                            GlassPill(
+                              label: domain,
+                              color: scheme.onSurfaceVariant,
+                            ),
+                        ],
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -879,6 +932,138 @@ class _UsageEntryTile extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _LiveConnectionsCard extends StatelessWidget {
+  const _LiveConnectionsCard({required this.connections});
+
+  final List<LiveConnectionAudit> connections;
+
+  @override
+  Widget build(BuildContext context) {
+    final appLocalizations = context.appLocalizations;
+    final scheme = context.colorScheme;
+    return GlassSurface(
+      key: const ValueKey('usage-live-connections-card'),
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.radar, size: 18, color: scheme.primary),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  appLocalizations.usageLiveConnectionsTitle,
+                  style: context.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              if (connections.isNotEmpty)
+                GlassPill(
+                  label: appLocalizations.usageActiveShort(connections.length),
+                  color: scheme.primary,
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (connections.isEmpty)
+            Text(
+              appLocalizations.usageNoLiveConnections,
+              style: context.textTheme.bodySmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            )
+          else
+            for (var i = 0; i < connections.length; i++) ...[
+              if (i > 0)
+                Divider(
+                  height: 16,
+                  thickness: 0.5,
+                  color: context.glass.separator.withValues(alpha: 0.5),
+                ),
+              _LiveConnectionRow(conn: connections[i]),
+            ],
+        ],
+      ),
+    );
+  }
+}
+
+class _LiveConnectionRow extends StatelessWidget {
+  const _LiveConnectionRow({required this.conn});
+
+  final LiveConnectionAudit conn;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.colorScheme;
+    final endpoint = conn.dstPort.isNotEmpty
+        ? '${conn.host}:${conn.dstPort}'
+        : conn.host;
+    final ruleLabel = conn.formattedRule;
+    final chainText = conn.chains.isNotEmpty
+        ? conn.chains.reversed.join(' → ')
+        : conn.node;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                endpoint,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: context.textTheme.bodySmall?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              '↓ ${formatUsageBytes(conn.down)}  '
+              '↑ ${formatUsageBytes(conn.up)}',
+              style: context.textTheme.labelSmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Wrap(
+          spacing: 6,
+          runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            if (ruleLabel.isNotEmpty)
+              GlassPill(
+                label: ruleLabel,
+                color: scheme.secondary,
+                icon: Icons.alt_route,
+              ),
+            if (conn.process.isNotEmpty)
+              GlassPill(label: conn.process, color: scheme.onSurfaceVariant),
+            if (conn.network.isNotEmpty)
+              GlassPill(
+                label: conn.network.toUpperCase(),
+                color: scheme.onSurfaceVariant,
+              ),
+            Text(
+              chainText,
+              style: context.textTheme.labelSmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+      ],
     );
   }
 }

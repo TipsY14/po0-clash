@@ -1165,5 +1165,9 @@
   "usageSelectedFilter": "Selected: {name}",
   "usageLastSeen": "Last seen {time}",
   "usageConnectionsShort": "{count} conn",
-  "usageErrorPrefix": "Failed to load usage"
+  "usageErrorPrefix": "Failed to load usage",
+  "usageActiveShort": "{count} active",
+  "usageLiveConnectionsTitle": "Live connections & rules",
+  "usageNoLiveConnections": "No active connections right now",
+  "usageTopDomainsLabel": "Top domains"
 }

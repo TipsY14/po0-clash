@@ -412,4 +412,96 @@ void main() {
     expect(find.textContaining('Failed to load usage'), findsOneWidget);
     expect(find.text('Retry'), findsOneWidget);
   });
+
+  testWidgets('displays live audit rule badges and drill-down connections', (
+    tester,
+  ) async {
+    const liveConn = LiveConnectionAudit(
+      id: 'c1',
+      host: 'api.github.com',
+      dstPort: '443',
+      network: 'tcp',
+      process: 'git.exe',
+      node: 'HK-01',
+      chains: ['HK-01', 'Proxy'],
+      rule: 'GEOSITE',
+      rulePayload: 'github',
+      up: 2048,
+      down: 8192,
+      start: 1735186000,
+    );
+    fakeCore.nodeReport = NodeUsageReport(
+      range: NodeUsageRange.day24h,
+      bucket: 'hour',
+      from: 1735100400,
+      to: 1735186800,
+      totalUp: 2048,
+      totalDown: 8192,
+      totalConnections: 4,
+      storageBytes: 512,
+      nodes: const [
+        NodeUsageEntry(
+          name: 'HK-01',
+          up: 2048,
+          down: 8192,
+          total: 10240,
+          connections: 4,
+          activeConnections: 1,
+          topDomains: ['api.github.com'],
+          lastSeen: 1735186700,
+          direct: false,
+        ),
+      ],
+      series: sampleNodeReport.series,
+      liveConnections: const [liveConn],
+    );
+    fakeCore.domainReport = DomainUsageReport(
+      range: NodeUsageRange.day24h,
+      bucket: 'hour',
+      from: 1735100400,
+      to: 1735186800,
+      totalUp: 2048,
+      totalDown: 8192,
+      totalConnections: 4,
+      storageBytes: 512,
+      domains: const [
+        DomainUsageEntry(
+          domain: 'api.github.com',
+          up: 2048,
+          down: 8192,
+          total: 10240,
+          connections: 4,
+          activeConnections: 1,
+          lastSeen: 1735186700,
+          lastNode: 'HK-01',
+          lastRule: 'GEOSITE,github',
+          direct: false,
+        ),
+      ],
+      series: sampleDomainReport.series,
+      liveConnections: const [liveConn],
+    );
+
+    await pumpUsageView(tester);
+    expect(find.text('1 active'), findsOneWidget);
+    expect(find.text('api.github.com'), findsOneWidget);
+
+    await tester.tap(find.text('HK-01'));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('usage-live-connections-card')),
+      findsOneWidget,
+    );
+    expect(find.text('Live connections & rules'), findsOneWidget);
+    expect(find.text('api.github.com:443'), findsOneWidget);
+    expect(find.text('GEOSITE,github'), findsOneWidget);
+    expect(find.text('git.exe'), findsOneWidget);
+    expect(find.text('TCP'), findsOneWidget);
+    expect(find.text('Proxy → HK-01'), findsOneWidget);
+
+    await tester.tap(find.text('Domains'));
+    await tester.pumpAndSettle();
+    expect(find.text('GEOSITE,github'), findsOneWidget);
+    expect(find.text('1 active'), findsOneWidget);
+  });
 }

@@ -256,26 +256,28 @@ class MessageLookup extends MessageLookupByLibrary {
 
   static String m96(label) => "Значение «${label}» должно быть URL";
 
-  static String m97(name) => "Очистить статистику трафика для ${name}?";
+  static String m97(count) => "${count} акт.";
 
-  static String m98(count) => "${count} подкл.";
+  static String m98(name) => "Очистить статистику трафика для ${name}?";
 
-  static String m99(time) => "Последняя активность: ${time}";
+  static String m99(count) => "${count} подкл.";
 
-  static String m100(name) => "Выбрано: ${name}";
+  static String m100(time) => "Последняя активность: ${time}";
 
-  static String m101(size) => "Память ${size}";
+  static String m101(name) => "Выбрано: ${name}";
 
-  static String m102(seconds) => "ggy добавляет IP каждые ${seconds} с";
+  static String m102(size) => "Память ${size}";
 
-  static String m103(time) => "Последнее добавление ggy: ${time}";
+  static String m103(seconds) => "ggy добавляет IP каждые ${seconds} с";
 
-  static String m104(time) => "Последняя проверка po0: ${time}";
+  static String m104(time) => "Последнее добавление ggy: ${time}";
 
-  static String m105(count) =>
-      "${Intl.plural(count, one: '${count} год назад', few: '${count} года назад', many: '${count} лет назад', other: '${count} года назад')}";
+  static String m105(time) => "Последняя проверка po0: ${time}";
 
   static String m106(count) =>
+      "${Intl.plural(count, one: '${count} год назад', few: '${count} года назад', many: '${count} лет назад', other: '${count} года назад')}";
+
+  static String m107(count) =>
       "${Intl.plural(count, one: '${count} г. назад', few: '${count} г. назад', many: '${count} л. назад', other: '${count} г. назад')}";
 
   final messages = _notInlinedMessages(_notInlinedMessages);
@@ -2346,6 +2348,7 @@ class MessageLookup extends MessageLookupByLibrary {
     "urlDesc": MessageLookupByLibrary.simpleMessage("Получить профиль по URL"),
     "urlTip": m96,
     "usage": MessageLookupByLibrary.simpleMessage("Трафик"),
+    "usageActiveShort": m97,
     "usageChartEmpty": MessageLookupByLibrary.simpleMessage(
       "За этот период трафика нет",
     ),
@@ -2359,8 +2362,8 @@ class MessageLookup extends MessageLookupByLibrary {
     "usageClearNodesConfirm": MessageLookupByLibrary.simpleMessage(
       "Очистить всю статистику трафика по узлам?",
     ),
-    "usageClearTargetConfirm": m97,
-    "usageConnectionsShort": m98,
+    "usageClearTargetConfirm": m98,
+    "usageConnectionsShort": m99,
     "usageDesc": MessageLookupByLibrary.simpleMessage(
       "Статистика трафика по узлам и доменам",
     ),
@@ -2376,7 +2379,13 @@ class MessageLookup extends MessageLookupByLibrary {
     "usageIncludeDirect": MessageLookupByLibrary.simpleMessage(
       "Включить Direct",
     ),
-    "usageLastSeen": m99,
+    "usageLastSeen": m100,
+    "usageLiveConnectionsTitle": MessageLookupByLibrary.simpleMessage(
+      "Активные соединения и правила",
+    ),
+    "usageNoLiveConnections": MessageLookupByLibrary.simpleMessage(
+      "Сейчас нет активных соединений",
+    ),
     "usageNoMatches": MessageLookupByLibrary.simpleMessage(
       "Нет подходящих записей",
     ),
@@ -2389,8 +2398,11 @@ class MessageLookup extends MessageLookupByLibrary {
       "Поиск доменов или узла",
     ),
     "usageSearchNodesHint": MessageLookupByLibrary.simpleMessage("Поиск узлов"),
-    "usageSelectedFilter": m100,
-    "usageStorageSize": m101,
+    "usageSelectedFilter": m101,
+    "usageStorageSize": m102,
+    "usageTopDomainsLabel": MessageLookupByLibrary.simpleMessage(
+      "Частые домены",
+    ),
     "useHosts": MessageLookupByLibrary.simpleMessage("Использовать hosts"),
     "useSystemHosts": MessageLookupByLibrary.simpleMessage(
       "Использовать системный hosts",
@@ -2428,10 +2440,10 @@ class MessageLookup extends MessageLookupByLibrary {
       "Добавьте токен po0 или полную ссылку ggy. Каждая запись обрабатывается отдельно",
     ),
     "whitelistEntryType": MessageLookupByLibrary.simpleMessage("Тип"),
-    "whitelistGgyInterval": m102,
+    "whitelistGgyInterval": m103,
     "whitelistGgyLink": MessageLookupByLibrary.simpleMessage("Ссылка ggy"),
-    "whitelistLastGgy": m103,
-    "whitelistLastPo0": m104,
+    "whitelistLastGgy": m104,
+    "whitelistLastPo0": m105,
     "whitelistMode": MessageLookupByLibrary.simpleMessage(
       "Режим белого списка",
     ),
@@ -2453,8 +2465,8 @@ class MessageLookup extends MessageLookupByLibrary {
     "writeToSystemDesc": MessageLookupByLibrary.simpleMessage(
       "«Записывать в систему» также устанавливает системные часы; Android это игнорирует.",
     ),
-    "yearsAgo": m105,
-    "yearsAgoShort": m106,
+    "yearsAgo": m106,
+    "yearsAgoShort": m107,
     "yes": MessageLookupByLibrary.simpleMessage("Да"),
     "zhCN": MessageLookupByLibrary.simpleMessage("Упрощённый китайский"),
   };

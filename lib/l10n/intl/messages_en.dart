@@ -259,26 +259,28 @@ class MessageLookup extends MessageLookupByLibrary {
 
   static String m96(label) => "${label} must be a URL";
 
-  static String m97(name) => "Clear recorded traffic statistics for ${name}?";
+  static String m97(count) => "${count} active";
 
-  static String m98(count) => "${count} conn";
+  static String m98(name) => "Clear recorded traffic statistics for ${name}?";
 
-  static String m99(time) => "Last seen ${time}";
+  static String m99(count) => "${count} conn";
 
-  static String m100(name) => "Selected: ${name}";
+  static String m100(time) => "Last seen ${time}";
 
-  static String m101(size) => "Storage ${size}";
+  static String m101(name) => "Selected: ${name}";
 
-  static String m102(seconds) => "ggy whitelists every ${seconds} seconds";
+  static String m102(size) => "Storage ${size}";
 
-  static String m103(time) => "Last ggy whitelist: ${time}";
+  static String m103(seconds) => "ggy whitelists every ${seconds} seconds";
 
-  static String m104(time) => "Last po0 check: ${time}";
+  static String m104(time) => "Last ggy whitelist: ${time}";
 
-  static String m105(count) =>
+  static String m105(time) => "Last po0 check: ${time}";
+
+  static String m106(count) =>
       "${Intl.plural(count, one: '1 year ago', other: '${count} years ago')}";
 
-  static String m106(count) => "${Intl.plural(count, other: '${count}y ago')}";
+  static String m107(count) => "${Intl.plural(count, other: '${count}y ago')}";
 
   final messages = _notInlinedMessages(_notInlinedMessages);
   static Map<String, Function> _notInlinedMessages(_) => <String, Function>{
@@ -2240,6 +2242,7 @@ class MessageLookup extends MessageLookupByLibrary {
     ),
     "urlTip": m96,
     "usage": MessageLookupByLibrary.simpleMessage("Usage"),
+    "usageActiveShort": m97,
     "usageChartEmpty": MessageLookupByLibrary.simpleMessage(
       "No traffic in this range",
     ),
@@ -2253,8 +2256,8 @@ class MessageLookup extends MessageLookupByLibrary {
     "usageClearNodesConfirm": MessageLookupByLibrary.simpleMessage(
       "Clear all recorded node traffic statistics?",
     ),
-    "usageClearTargetConfirm": m97,
-    "usageConnectionsShort": m98,
+    "usageClearTargetConfirm": m98,
+    "usageConnectionsShort": m99,
     "usageDesc": MessageLookupByLibrary.simpleMessage(
       "Traffic statistics by node and domain",
     ),
@@ -2270,7 +2273,13 @@ class MessageLookup extends MessageLookupByLibrary {
     "usageIncludeDirect": MessageLookupByLibrary.simpleMessage(
       "Include Direct",
     ),
-    "usageLastSeen": m99,
+    "usageLastSeen": m100,
+    "usageLiveConnectionsTitle": MessageLookupByLibrary.simpleMessage(
+      "Live connections & rules",
+    ),
+    "usageNoLiveConnections": MessageLookupByLibrary.simpleMessage(
+      "No active connections right now",
+    ),
     "usageNoMatches": MessageLookupByLibrary.simpleMessage(
       "No matching entries",
     ),
@@ -2285,8 +2294,9 @@ class MessageLookup extends MessageLookupByLibrary {
     "usageSearchNodesHint": MessageLookupByLibrary.simpleMessage(
       "Search nodes",
     ),
-    "usageSelectedFilter": m100,
-    "usageStorageSize": m101,
+    "usageSelectedFilter": m101,
+    "usageStorageSize": m102,
+    "usageTopDomainsLabel": MessageLookupByLibrary.simpleMessage("Top domains"),
     "useHosts": MessageLookupByLibrary.simpleMessage("Use hosts"),
     "useSystemHosts": MessageLookupByLibrary.simpleMessage("Use system hosts"),
     "usedShort": MessageLookupByLibrary.simpleMessage("used"),
@@ -2320,10 +2330,10 @@ class MessageLookup extends MessageLookupByLibrary {
       "Add a po0 token or a full ggy whitelist link; each entry runs separately",
     ),
     "whitelistEntryType": MessageLookupByLibrary.simpleMessage("Type"),
-    "whitelistGgyInterval": m102,
+    "whitelistGgyInterval": m103,
     "whitelistGgyLink": MessageLookupByLibrary.simpleMessage("ggy link"),
-    "whitelistLastGgy": m103,
-    "whitelistLastPo0": m104,
+    "whitelistLastGgy": m104,
+    "whitelistLastPo0": m105,
     "whitelistMode": MessageLookupByLibrary.simpleMessage("Whitelist mode"),
     "whitelistNav": MessageLookupByLibrary.simpleMessage("Whitelist"),
     "whitelistNoEntries": MessageLookupByLibrary.simpleMessage(
@@ -2341,8 +2351,8 @@ class MessageLookup extends MessageLookupByLibrary {
     "writeToSystemDesc": MessageLookupByLibrary.simpleMessage(
       "Write to system also sets the system clock; Android ignores it.",
     ),
-    "yearsAgo": m105,
-    "yearsAgoShort": m106,
+    "yearsAgo": m106,
+    "yearsAgoShort": m107,
     "yes": MessageLookupByLibrary.simpleMessage("Yes"),
     "zhCN": MessageLookupByLibrary.simpleMessage("Simplified Chinese"),
   };

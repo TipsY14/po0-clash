@@ -227,25 +227,27 @@ class MessageLookup extends MessageLookupByLibrary {
 
   static String m96(label) => "${label}必须为URL";
 
-  static String m97(name) => "确定清除 ${name} 的流量统计数据吗？";
+  static String m97(count) => "${count} 活跃";
 
-  static String m98(count) => "${count} 次连接";
+  static String m98(name) => "确定清除 ${name} 的流量统计数据吗？";
 
-  static String m99(time) => "最近活跃 ${time}";
+  static String m99(count) => "${count} 次连接";
 
-  static String m100(name) => "当前筛选：${name}";
+  static String m100(time) => "最近活跃 ${time}";
 
-  static String m101(size) => "占用 ${size}";
+  static String m101(name) => "当前筛选：${name}";
 
-  static String m102(seconds) => "ggy 每 ${seconds} 秒加白";
+  static String m102(size) => "占用 ${size}";
 
-  static String m103(time) => "ggy 上次加白：${time}";
+  static String m103(seconds) => "ggy 每 ${seconds} 秒加白";
 
-  static String m104(time) => "po0 上次检查：${time}";
+  static String m104(time) => "ggy 上次加白：${time}";
 
-  static String m105(count) => "${count} 年前";
+  static String m105(time) => "po0 上次检查：${time}";
 
   static String m106(count) => "${count} 年前";
+
+  static String m107(count) => "${count} 年前";
 
   final messages = _notInlinedMessages(_notInlinedMessages);
   static Map<String, Function> _notInlinedMessages(_) => <String, Function>{
@@ -1682,6 +1684,7 @@ class MessageLookup extends MessageLookupByLibrary {
     "urlDesc": MessageLookupByLibrary.simpleMessage("通过URL获取配置文件"),
     "urlTip": m96,
     "usage": MessageLookupByLibrary.simpleMessage("用量"),
+    "usageActiveShort": m97,
     "usageChartEmpty": MessageLookupByLibrary.simpleMessage("该时段内暂无流量"),
     "usageClear": MessageLookupByLibrary.simpleMessage("清除"),
     "usageClearDataTitle": MessageLookupByLibrary.simpleMessage("清除用量数据"),
@@ -1691,14 +1694,18 @@ class MessageLookup extends MessageLookupByLibrary {
     "usageClearNodesConfirm": MessageLookupByLibrary.simpleMessage(
       "确定清除全部节点流量统计数据吗？",
     ),
-    "usageClearTargetConfirm": m97,
-    "usageConnectionsShort": m98,
+    "usageClearTargetConfirm": m98,
+    "usageConnectionsShort": m99,
     "usageDesc": MessageLookupByLibrary.simpleMessage("按节点和域名统计的历史流量"),
     "usageEmptyDomains": MessageLookupByLibrary.simpleMessage("暂无域名用量记录"),
     "usageEmptyNodes": MessageLookupByLibrary.simpleMessage("暂无节点用量记录"),
     "usageErrorPrefix": MessageLookupByLibrary.simpleMessage("加载用量失败"),
     "usageIncludeDirect": MessageLookupByLibrary.simpleMessage("包含直连"),
-    "usageLastSeen": m99,
+    "usageLastSeen": m100,
+    "usageLiveConnectionsTitle": MessageLookupByLibrary.simpleMessage(
+      "实时连接与命中规则",
+    ),
+    "usageNoLiveConnections": MessageLookupByLibrary.simpleMessage("当前暂无活跃连接"),
     "usageNoMatches": MessageLookupByLibrary.simpleMessage("没有匹配的记录"),
     "usageRange24h": MessageLookupByLibrary.simpleMessage("24小时"),
     "usageRange30d": MessageLookupByLibrary.simpleMessage("30天"),
@@ -1707,8 +1714,9 @@ class MessageLookup extends MessageLookupByLibrary {
     "usageRefresh": MessageLookupByLibrary.simpleMessage("刷新"),
     "usageSearchDomainsHint": MessageLookupByLibrary.simpleMessage("搜索域名或节点"),
     "usageSearchNodesHint": MessageLookupByLibrary.simpleMessage("搜索节点"),
-    "usageSelectedFilter": m100,
-    "usageStorageSize": m101,
+    "usageSelectedFilter": m101,
+    "usageStorageSize": m102,
+    "usageTopDomainsLabel": MessageLookupByLibrary.simpleMessage("常走域名"),
     "useHosts": MessageLookupByLibrary.simpleMessage("使用Hosts"),
     "useSystemHosts": MessageLookupByLibrary.simpleMessage("使用系统Hosts"),
     "usedShort": MessageLookupByLibrary.simpleMessage("已用"),
@@ -1738,10 +1746,10 @@ class MessageLookup extends MessageLookupByLibrary {
       "添加 po0 token 或 ggy 完整加白链接，每项分别执行",
     ),
     "whitelistEntryType": MessageLookupByLibrary.simpleMessage("类型"),
-    "whitelistGgyInterval": m102,
+    "whitelistGgyInterval": m103,
     "whitelistGgyLink": MessageLookupByLibrary.simpleMessage("ggy 链接"),
-    "whitelistLastGgy": m103,
-    "whitelistLastPo0": m104,
+    "whitelistLastGgy": m104,
+    "whitelistLastPo0": m105,
     "whitelistMode": MessageLookupByLibrary.simpleMessage("白名单模式"),
     "whitelistNav": MessageLookupByLibrary.simpleMessage("加白"),
     "whitelistNoEntries": MessageLookupByLibrary.simpleMessage(
@@ -1755,8 +1763,8 @@ class MessageLookup extends MessageLookupByLibrary {
     "writeToSystemDesc": MessageLookupByLibrary.simpleMessage(
       "写入系统会同时设置系统时钟，Android 上不生效。",
     ),
-    "yearsAgo": m105,
-    "yearsAgoShort": m106,
+    "yearsAgo": m106,
+    "yearsAgoShort": m107,
     "yes": MessageLookupByLibrary.simpleMessage("是"),
     "zhCN": MessageLookupByLibrary.simpleMessage("中文简体"),
   };

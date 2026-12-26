@@ -231,25 +231,27 @@ class MessageLookup extends MessageLookupByLibrary {
 
   static String m96(label) => "${label}はURLである必要があります";
 
-  static String m97(name) => "${name} の通信量統計を消去しますか？";
+  static String m97(count) => "${count} アクティブ";
 
-  static String m98(count) => "${count} 接続";
+  static String m98(name) => "${name} の通信量統計を消去しますか？";
 
-  static String m99(time) => "最終確認 ${time}";
+  static String m99(count) => "${count} 接続";
 
-  static String m100(name) => "選択中：${name}";
+  static String m100(time) => "最終確認 ${time}";
 
-  static String m101(size) => "容量 ${size}";
+  static String m101(name) => "選択中：${name}";
 
-  static String m102(seconds) => "ggy は ${seconds} 秒ごとに追加";
+  static String m102(size) => "容量 ${size}";
 
-  static String m103(time) => "ggy の最終追加：${time}";
+  static String m103(seconds) => "ggy は ${seconds} 秒ごとに追加";
 
-  static String m104(time) => "po0 の最終確認：${time}";
+  static String m104(time) => "ggy の最終追加：${time}";
 
-  static String m105(count) => "${count} 年前";
+  static String m105(time) => "po0 の最終確認：${time}";
 
   static String m106(count) => "${count} 年前";
+
+  static String m107(count) => "${count} 年前";
 
   final messages = _notInlinedMessages(_notInlinedMessages);
   static Map<String, Function> _notInlinedMessages(_) => <String, Function>{
@@ -1904,6 +1906,7 @@ class MessageLookup extends MessageLookupByLibrary {
     "urlDesc": MessageLookupByLibrary.simpleMessage("URLからプロファイルを取得します"),
     "urlTip": m96,
     "usage": MessageLookupByLibrary.simpleMessage("使用量"),
+    "usageActiveShort": m97,
     "usageChartEmpty": MessageLookupByLibrary.simpleMessage("この期間の通信量はありません"),
     "usageClear": MessageLookupByLibrary.simpleMessage("消去"),
     "usageClearDataTitle": MessageLookupByLibrary.simpleMessage("使用量データを消去"),
@@ -1913,8 +1916,8 @@ class MessageLookup extends MessageLookupByLibrary {
     "usageClearNodesConfirm": MessageLookupByLibrary.simpleMessage(
       "記録されたすべてのノード通信量統計を消去しますか？",
     ),
-    "usageClearTargetConfirm": m97,
-    "usageConnectionsShort": m98,
+    "usageClearTargetConfirm": m98,
+    "usageConnectionsShort": m99,
     "usageDesc": MessageLookupByLibrary.simpleMessage("ノードとドメイン別の通信量統計"),
     "usageEmptyDomains": MessageLookupByLibrary.simpleMessage(
       "ドメインの使用記録はまだありません",
@@ -1922,7 +1925,13 @@ class MessageLookup extends MessageLookupByLibrary {
     "usageEmptyNodes": MessageLookupByLibrary.simpleMessage("ノードの使用記録はまだありません"),
     "usageErrorPrefix": MessageLookupByLibrary.simpleMessage("使用量の読み込みに失敗"),
     "usageIncludeDirect": MessageLookupByLibrary.simpleMessage("ダイレクトを含む"),
-    "usageLastSeen": m99,
+    "usageLastSeen": m100,
+    "usageLiveConnectionsTitle": MessageLookupByLibrary.simpleMessage(
+      "ライブ接続と適用ルール",
+    ),
+    "usageNoLiveConnections": MessageLookupByLibrary.simpleMessage(
+      "現在アクティブな接続はありません",
+    ),
     "usageNoMatches": MessageLookupByLibrary.simpleMessage("一致する項目はありません"),
     "usageRange24h": MessageLookupByLibrary.simpleMessage("24時間"),
     "usageRange30d": MessageLookupByLibrary.simpleMessage("30日"),
@@ -1933,8 +1942,9 @@ class MessageLookup extends MessageLookupByLibrary {
       "ドメイン・ノードを検索",
     ),
     "usageSearchNodesHint": MessageLookupByLibrary.simpleMessage("ノードを検索"),
-    "usageSelectedFilter": m100,
-    "usageStorageSize": m101,
+    "usageSelectedFilter": m101,
+    "usageStorageSize": m102,
+    "usageTopDomainsLabel": MessageLookupByLibrary.simpleMessage("上位ドメイン"),
     "useHosts": MessageLookupByLibrary.simpleMessage("Hostsを使用"),
     "useSystemHosts": MessageLookupByLibrary.simpleMessage("システムのHostsを使用"),
     "usedShort": MessageLookupByLibrary.simpleMessage("使用済み"),
@@ -1964,10 +1974,10 @@ class MessageLookup extends MessageLookupByLibrary {
       "po0 token または ggy の完全なリンクを追加してください。各項目は個別に実行されます",
     ),
     "whitelistEntryType": MessageLookupByLibrary.simpleMessage("種類"),
-    "whitelistGgyInterval": m102,
+    "whitelistGgyInterval": m103,
     "whitelistGgyLink": MessageLookupByLibrary.simpleMessage("ggy リンク"),
-    "whitelistLastGgy": m103,
-    "whitelistLastPo0": m104,
+    "whitelistLastGgy": m104,
+    "whitelistLastPo0": m105,
     "whitelistMode": MessageLookupByLibrary.simpleMessage("ホワイトリストモード"),
     "whitelistNav": MessageLookupByLibrary.simpleMessage("ホワイトリスト"),
     "whitelistNoEntries": MessageLookupByLibrary.simpleMessage(
@@ -1981,8 +1991,8 @@ class MessageLookup extends MessageLookupByLibrary {
     "writeToSystemDesc": MessageLookupByLibrary.simpleMessage(
       "システムに書き込むを有効にするとシステムクロックも設定します。Android では無視されます。",
     ),
-    "yearsAgo": m105,
-    "yearsAgoShort": m106,
+    "yearsAgo": m106,
+    "yearsAgoShort": m107,
     "yes": MessageLookupByLibrary.simpleMessage("はい"),
     "zhCN": MessageLookupByLibrary.simpleMessage("簡体字中国語"),
   };

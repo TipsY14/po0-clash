@@ -9860,6 +9860,46 @@ class AppLocalizations {
       args: [],
     );
   }
+
+  /// `{count} active`
+  String usageActiveShort(Object count) {
+    return Intl.message(
+      '$count active',
+      name: 'usageActiveShort',
+      desc: '',
+      args: [count],
+    );
+  }
+
+  /// `Live connections & rules`
+  String get usageLiveConnectionsTitle {
+    return Intl.message(
+      'Live connections & rules',
+      name: 'usageLiveConnectionsTitle',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `No active connections right now`
+  String get usageNoLiveConnections {
+    return Intl.message(
+      'No active connections right now',
+      name: 'usageNoLiveConnections',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Top domains`
+  String get usageTopDomainsLabel {
+    return Intl.message(
+      'Top domains',
+      name: 'usageTopDomainsLabel',
+      desc: '',
+      args: [],
+    );
+  }
 }
 
 class AppLocalizationDelegate extends LocalizationsDelegate<AppLocalizations> {

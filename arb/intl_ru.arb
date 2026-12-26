@@ -1165,5 +1165,9 @@
   "usageSelectedFilter": "Выбрано: {name}",
   "usageLastSeen": "Последняя активность: {time}",
   "usageConnectionsShort": "{count} подкл.",
-  "usageErrorPrefix": "Не удалось загрузить данные"
+  "usageErrorPrefix": "Не удалось загрузить данные",
+  "usageActiveShort": "{count} акт.",
+  "usageLiveConnectionsTitle": "Активные соединения и правила",
+  "usageNoLiveConnections": "Сейчас нет активных соединений",
+  "usageTopDomainsLabel": "Частые домены"
 }

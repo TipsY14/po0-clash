@@ -1165,5 +1165,9 @@
   "usageSelectedFilter": "当前筛选：{name}",
   "usageLastSeen": "最近活跃 {time}",
   "usageConnectionsShort": "{count} 次连接",
-  "usageErrorPrefix": "加载用量失败"
+  "usageErrorPrefix": "加载用量失败",
+  "usageActiveShort": "{count} 活跃",
+  "usageLiveConnectionsTitle": "实时连接与命中规则",
+  "usageNoLiveConnections": "当前暂无活跃连接",
+  "usageTopDomainsLabel": "常走域名"
 }
