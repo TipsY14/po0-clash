@@ -12,6 +12,7 @@ Glyph destinationGlyph(PageLabel label) => switch (label) {
   PageLabel.profiles => AppGlyphs.profiles,
   PageLabel.whitelist => AppGlyphs.vpn,
   PageLabel.activity || PageLabel.connections => AppGlyphs.connections,
+  PageLabel.usage => AppGlyphs.connections,
   PageLabel.requests => AppGlyphs.requests,
   PageLabel.logs => AppGlyphs.logs,
   PageLabel.resources => AppGlyphs.resources,
