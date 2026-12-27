@@ -165,7 +165,7 @@ internal class NotificationModule(
     }
 
     private companion object {
-        const val ACTIVE_POLL_INTERVAL_MS = 3_000L
-        const val IDLE_POLL_INTERVAL_MS = 10_000L
+        const val ACTIVE_POLL_INTERVAL_MS = 5_000L
+        const val IDLE_POLL_INTERVAL_MS = 15_000L
     }
 }

@@ -29,3 +29,13 @@ Future<VpnProps?> computeAndroidChinaPowerPreset({
   }
   return next;
 }
+
+Tun? computeAndroidTunStackMigration({
+  required bool alreadyApplied,
+  required Tun current,
+}) {
+  if (alreadyApplied || current.stack != TunStack.mixed) {
+    return null;
+  }
+  return current.copyWith(stack: TunStack.system);
+}

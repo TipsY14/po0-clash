@@ -206,6 +206,7 @@ func stopTunLocked() {
 	if tunHandler == nil {
 		return
 	}
+	flushUsageIfDirty()
 	tunHandler.close()
 	tunHandler = nil
 }

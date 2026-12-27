@@ -78,4 +78,43 @@ void main() {
       expect(result.accessControlProps.enable, isFalse);
     });
   });
+
+  group('computeAndroidTunStackMigration', () {
+    test('migrates mixed to system when not yet applied', () {
+      final result = computeAndroidTunStackMigration(
+        alreadyApplied: false,
+        current: const Tun(stack: TunStack.mixed),
+      );
+
+      expect(result, isNotNull);
+      expect(result!.stack, TunStack.system);
+    });
+
+    test('preserves gvisor and system stacks', () {
+      expect(
+        computeAndroidTunStackMigration(
+          alreadyApplied: false,
+          current: const Tun(stack: TunStack.gvisor),
+        ),
+        isNull,
+      );
+      expect(
+        computeAndroidTunStackMigration(
+          alreadyApplied: false,
+          current: const Tun(stack: TunStack.system),
+        ),
+        isNull,
+      );
+    });
+
+    test('returns null once migration was already applied', () {
+      expect(
+        computeAndroidTunStackMigration(
+          alreadyApplied: true,
+          current: const Tun(stack: TunStack.mixed),
+        ),
+        isNull,
+      );
+    });
+  });
 }

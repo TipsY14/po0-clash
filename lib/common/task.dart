@@ -352,7 +352,8 @@ void _fillMissingDnsResolvers(Map<String, dynamic> dns) {
   }
 }
 
-const _androidHealthCheckFloorSeconds = 900;
+const _androidHealthCheckFloorSeconds = 1800;
+const _androidProviderIntervalFloorSeconds = 86400;
 const _androidAutoGroupTypes = {'fallback', 'url-test', 'load-balance'};
 
 @visibleForTesting
@@ -379,6 +380,9 @@ void optimizeAndroidProfileConfig(
           item,
     ];
   }
+
+  _relaxProviderIntervals(rawConfig['proxy-providers']);
+  _relaxProviderIntervals(rawConfig['rule-providers']);
 
   final providers = rawConfig['proxy-providers'];
   if (providers is Map) {
@@ -408,6 +412,23 @@ void optimizeAndroidProfileConfig(
       ];
       dns['fallback'] = <String>[];
       dns['respect-rules'] = true;
+    }
+  }
+}
+
+void _relaxProviderIntervals(Object? providers) {
+  if (providers is! Map) {
+    return;
+  }
+  for (final provider in providers.values) {
+    if (provider is! Map) {
+      continue;
+    }
+    final interval = provider['interval'];
+    if (interval is num &&
+        interval > 0 &&
+        interval < _androidProviderIntervalFloorSeconds) {
+      provider['interval'] = _androidProviderIntervalFloorSeconds;
     }
   }
 }

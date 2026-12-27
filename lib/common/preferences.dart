@@ -176,6 +176,16 @@ class Preferences {
     await sharedPreferencesIns?.setBool(_androidChinaPowerPresetKey, value);
   }
 
+  Future<bool> getAndroidTunStackMigrated() async {
+    final sharedPreferencesIns = await sharedPreferencesCompleter.future;
+    return sharedPreferencesIns?.getBool(_androidTunStackMigratedKey) ?? false;
+  }
+
+  Future<void> saveAndroidTunStackMigrated(bool value) async {
+    final sharedPreferencesIns = await sharedPreferencesCompleter.future;
+    await sharedPreferencesIns?.setBool(_androidTunStackMigratedKey, value);
+  }
+
   Future<void> clearPreferences() async {
     final sharedPreferencesIns = await sharedPreferencesCompleter.future;
     await sharedPreferencesIns?.clear();
@@ -184,5 +194,6 @@ class Preferences {
 
 const _lastUpdateCheckAtKey = 'last_update_check_at';
 const _androidChinaPowerPresetKey = 'android_china_power_preset_v1';
+const _androidTunStackMigratedKey = 'android_tun_stack_system_v1';
 
 final preferences = Preferences();

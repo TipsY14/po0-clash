@@ -13,3 +13,8 @@ func onNetworkChanged() {
 func setUiVisible(visible bool) {
 	handleSetUiVisible(visible)
 }
+
+//export setScreenOn
+func setScreenOn(on bool) {
+	handleSetScreenOn(on)
+}

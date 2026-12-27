@@ -85,6 +85,10 @@ object Core {
         visible: Boolean,
     )
 
+    external fun setScreenOn(
+        on: Boolean,
+    )
+
     private external fun invokeMethod(
         data: String,
         cb: InvokeInterface,

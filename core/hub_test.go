@@ -962,6 +962,27 @@ func TestHandleSetUiVisibleSuppressesBulkEvents(t *testing.T) {
 	}
 }
 
+func TestHandleSetScreenOnSuppressesBulkEvents(t *testing.T) {
+	t.Cleanup(func() {
+		uiVisible.Store(true)
+		screenOn.Store(true)
+	})
+
+	uiVisible.Store(true)
+	handleSetScreenOn(false)
+	if !acceptsEvents() {
+		t.Fatal("acceptsEvents() must remain true while screen is off")
+	}
+	if acceptsBulkEvents() {
+		t.Fatal("acceptsBulkEvents() should be false while screen is off")
+	}
+
+	handleSetScreenOn(true)
+	if !acceptsBulkEvents() {
+		t.Fatal("acceptsBulkEvents() should be true when screen is on and UI is visible")
+	}
+}
+
 func TestHandleNetworkChangedSafeWhenStoppedAndRunning(t *testing.T) {
 	previousRunning := isRunning.Load()
 	t.Cleanup(func() { isRunning.Store(previousRunning) })

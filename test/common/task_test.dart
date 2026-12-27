@@ -671,8 +671,15 @@ void main() {
         'proxy-providers': {
           'airport': {
             'type': 'http',
+            'interval': 3600,
             'health-check': {'enable': true, 'interval': 300, 'lazy': false},
           },
+          'manual-file': {'type': 'file', 'interval': 0},
+        },
+        'rule-providers': {
+          'fast': {'type': 'http', 'interval': 3600},
+          'daily': {'type': 'http', 'interval': 172800},
+          'unset': {'type': 'http'},
         },
       };
 
@@ -681,17 +688,29 @@ void main() {
       expect(rawConfig['tcp-concurrent'], isFalse);
       final groups = rawConfig['proxy-groups'] as List;
       expect((groups[0] as Map)['lazy'], isTrue);
-      expect((groups[0] as Map)['interval'], 900);
+      expect((groups[0] as Map)['interval'], 1800);
       expect((groups[1] as Map)['lazy'], isTrue);
-      expect((groups[1] as Map)['interval'], 900);
+      expect((groups[1] as Map)['interval'], 1800);
       expect((groups[2] as Map)['interval'], 1800);
       expect((groups[3] as ProxyGroup).lazy, isTrue);
-      expect((groups[3] as ProxyGroup).interval, 900);
+      expect((groups[3] as ProxyGroup).interval, 1800);
       expect((groups[4] as Map).containsKey('lazy'), isFalse);
 
-      final hc = rawConfig['proxy-providers']['airport']['health-check'] as Map;
+      final airport = rawConfig['proxy-providers']['airport'] as Map;
+      expect(airport['interval'], 86400);
+      final hc = airport['health-check'] as Map;
       expect(hc['lazy'], isTrue);
-      expect(hc['interval'], 900);
+      expect(hc['interval'], 1800);
+      expect(
+        (rawConfig['proxy-providers']['manual-file'] as Map)['interval'],
+        0,
+      );
+      expect((rawConfig['rule-providers']['fast'] as Map)['interval'], 86400);
+      expect((rawConfig['rule-providers']['daily'] as Map)['interval'], 172800);
+      expect(
+        (rawConfig['rule-providers']['unset'] as Map).containsKey('interval'),
+        isFalse,
+      );
     });
 
     test('slims default fake-ip dns and keeps custom dns nameservers', () {

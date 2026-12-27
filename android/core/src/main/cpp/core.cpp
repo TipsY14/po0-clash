@@ -103,6 +103,12 @@ Java_com_follow_clash_core_Core_setUiVisible(JNIEnv *env, jobject thiz, jboolean
 
 extern "C"
 JNIEXPORT void JNICALL
+Java_com_follow_clash_core_Core_setScreenOn(JNIEnv *env, jobject thiz, jboolean on) {
+    setScreenOn(on);
+}
+
+extern "C"
+JNIEXPORT void JNICALL
 Java_com_follow_clash_core_Core_quickSetup(JNIEnv *env, jobject thiz, jstring init_params_string,
                                            jstring setup_params_string, jobject cb) {
     const auto interface = new_global(cb);

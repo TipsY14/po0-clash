@@ -208,10 +208,17 @@ func handleNetworkChanged() {
 
 func handleSetUiVisible(visible bool) {
 	uiVisible.Store(visible)
+	notifyUsagePowerState()
+}
+
+func handleSetScreenOn(on bool) {
+	if screenOn.Swap(on) != on {
+		handleUsageScreenChanged(on)
+	}
 }
 
 func acceptsBulkEvents() bool {
-	return acceptsEvents() && uiVisible.Load()
+	return acceptsEvents() && uiVisible.Load() && screenOn.Load()
 }
 
 func handleResetTraffic() {
@@ -600,8 +607,8 @@ var (
 	refreshHealthChecks      = defaultRefreshHealthChecks
 	suspendedAt              atomic.Int64
 	lastHealthRefreshAt      atomic.Int64
-	minSuspendDuration       = 60 * time.Second
-	minHealthRefreshCooldown = 120 * time.Second
+	minSuspendDuration       = 120 * time.Second
+	minHealthRefreshCooldown = 600 * time.Second
 )
 
 func handleSuspend(suspended bool) bool {
@@ -611,10 +618,12 @@ func handleSuspend(suspended bool) bool {
 			suspendedAt.Store(time.Now().UnixNano())
 		}
 		tunnel.OnSuspend()
+		handleUsageSuspend(true)
 		return true
 	}
 
 	tunnel.OnRunning()
+	handleUsageSuspend(false)
 	// Provider health checks keep ticking through Doze, where the app has no
 	// network at all, so coming back means every proxy is marked dead and every
 	// delay reads Timeout. First reset stale pre-Doze connections, then re-probe
@@ -765,6 +774,7 @@ func handleSetupConfig(params *SetupParams) string {
 
 func init() {
 	uiVisible.Store(true)
+	screenOn.Store(true)
 	adapter.UrlTestHook = func(url string, name string, delay uint16, _ bool) {
 		if !acceptsEvents() || !shouldPublishDelay(delay) {
 			return

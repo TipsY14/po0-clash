@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/metacubex/mihomo/constant/features"
 	"github.com/metacubex/mihomo/tunnel/statistic"
 )
 
@@ -20,9 +21,16 @@ const (
 	usageFileName              = "node_usage.json.gz"
 	usageLegacyFileName        = "node_usage.json"
 	usagePersistVersion        = 2
-	usageSampleInterval        = 5 * time.Second
-	usageFlushInterval         = 60 * time.Second
-	usageMaxActiveConns        = 4096
+	usageSampleInterval        = 30 * time.Second
+	usageBgSampleInterval      = 120 * time.Second
+	usageFlushInterval         = 3 * time.Minute
+	usageAndroidFlushInterval  = 10 * time.Minute
+	usageBgFlushInterval       = 30 * time.Minute
+	usageFlushMaxBackoff       = 30 * time.Minute
+	usageTransitionFlushMinAge = 2 * time.Minute
+	usageJoinGraceWindow       = 2 * time.Second
+	usageMaxActiveConns        = 2048
+	usageAndroidMaxActiveConns = 512
 	usageMaxLiveConnections    = 100
 	usageTopDomainsLimit       = 3
 	usageNodeHourlyRetention   = 7 * 24 * time.Hour
@@ -104,41 +112,99 @@ type legacyPersistedUsage struct {
 }
 
 type usageStore struct {
-	mu             sync.Mutex
-	homeDir        string
-	active         map[string]*trackedConn
-	hourly         map[int64]map[string]*nodeBucketStat
-	daily          map[int64]map[string]*nodeBucketStat
-	domainHourly   map[int64]map[string]*domainBucketStat
-	domainDaily    map[int64]map[string]*domainBucketStat
-	dirty          bool
-	hasLegacyFile  bool
-	lastFlush      time.Time
-	wakeCh         chan struct{}
-	stopCh         chan struct{}
-	doneCh         chan struct{}
-	running        bool
-	now            func() time.Time
-	isActive       func(id string) bool
-	rangeActive    func(fn func(statistic.Tracker) bool)
-	sampleInterval time.Duration
-	flushInterval  time.Duration
+	mu               sync.Mutex
+	homeDir          string
+	active           map[string]*trackedConn
+	hourly           map[int64]map[string]*nodeBucketStat
+	daily            map[int64]map[string]*nodeBucketStat
+	domainHourly     map[int64]map[string]*domainBucketStat
+	domainDaily      map[int64]map[string]*domainBucketStat
+	dirty            bool
+	hasLegacyFile    bool
+	lastFlush        time.Time
+	wakeCh           chan struct{}
+	stopCh           chan struct{}
+	doneCh           chan struct{}
+	running          bool
+	now              func() time.Time
+	isActive         func(id string) bool
+	rangeActive      func(fn func(statistic.Tracker) bool)
+	sampleInterval   time.Duration
+	bgSampleInterval time.Duration
+	flushInterval    time.Duration
+	bgFlushInterval  time.Duration
+	maxActiveConns   int
+	lowPower         func() bool
+	suspended        func() bool
+	lastCompactHour  int64
+	flushFailCount   int
+	nextFlushAt      time.Time
+}
+
+func defaultUsageLowPower() bool {
+	return !uiVisible.Load() || !screenOn.Load()
+}
+
+func defaultUsageSuspended() bool {
+	return isSuspended.Load()
 }
 
 func newUsageStore() *usageStore {
-	return &usageStore{
-		active:         make(map[string]*trackedConn),
-		hourly:         make(map[int64]map[string]*nodeBucketStat),
-		daily:          make(map[int64]map[string]*nodeBucketStat),
-		domainHourly:   make(map[int64]map[string]*domainBucketStat),
-		domainDaily:    make(map[int64]map[string]*domainBucketStat),
-		wakeCh:         make(chan struct{}, 1),
-		now:            time.Now,
-		isActive:       defaultIsTrackerActive,
-		rangeActive:    defaultRangeTrackers,
-		sampleInterval: usageSampleInterval,
-		flushInterval:  usageFlushInterval,
+	flushInterval := usageFlushInterval
+	maxActive := usageMaxActiveConns
+	if features.Android {
+		flushInterval = usageAndroidFlushInterval
+		maxActive = usageAndroidMaxActiveConns
 	}
+	return &usageStore{
+		active:           make(map[string]*trackedConn),
+		hourly:           make(map[int64]map[string]*nodeBucketStat),
+		daily:            make(map[int64]map[string]*nodeBucketStat),
+		domainHourly:     make(map[int64]map[string]*domainBucketStat),
+		domainDaily:      make(map[int64]map[string]*domainBucketStat),
+		wakeCh:           make(chan struct{}, 1),
+		now:              time.Now,
+		isActive:         defaultIsTrackerActive,
+		rangeActive:      defaultRangeTrackers,
+		sampleInterval:   usageSampleInterval,
+		bgSampleInterval: usageBgSampleInterval,
+		flushInterval:    flushInterval,
+		bgFlushInterval:  usageBgFlushInterval,
+		maxActiveConns:   maxActive,
+		lowPower:         defaultUsageLowPower,
+		suspended:        defaultUsageSuspended,
+	}
+}
+
+func (s *usageStore) isLowPower() bool {
+	return s.lowPower != nil && s.lowPower()
+}
+
+func (s *usageStore) isSuspendedState() bool {
+	return s.suspended != nil && s.suspended()
+}
+
+func (s *usageStore) effectiveSampleIntervalLocked(lowPower bool) time.Duration {
+	if !lowPower || s.bgSampleInterval <= 0 || s.bgSampleInterval <= s.sampleInterval {
+		return s.sampleInterval
+	}
+	return s.bgSampleInterval
+}
+
+func (s *usageStore) effectiveFlushIntervalLocked(lowPower bool) time.Duration {
+	if !lowPower || s.bgFlushInterval <= 0 || s.bgFlushInterval <= s.flushInterval {
+		return s.flushInterval
+	}
+	return s.bgFlushInterval
+}
+
+func (s *usageStore) maybeCompactLocked(now time.Time, force bool) {
+	hourTS := utcHourTS(now)
+	if !force && s.lastCompactHour == hourTS {
+		return
+	}
+	s.compactLocked(now)
+	s.lastCompactHour = hourTS
 }
 
 func defaultIsTrackerActive(id string) bool {
@@ -167,6 +233,53 @@ func shutdownUsageStore() {
 
 func recordUsageJoin(c statistic.Tracker) {
 	defaultUsageStore.RecordJoin(c)
+}
+
+func notifyUsagePowerState() {
+	defaultUsageStore.signalWake()
+}
+
+func handleUsageSuspend(suspended bool) {
+	s := defaultUsageStore
+	if suspended {
+		s.mu.Lock()
+		now := s.now()
+		s.sampleActiveLocked(now, false)
+		s.maybeCompactLocked(now, false)
+		if s.dirty && (s.nextFlushAt.IsZero() || !now.Before(s.nextFlushAt)) {
+			s.flushLocked(now)
+		}
+		s.mu.Unlock()
+	}
+	s.signalWake()
+}
+
+func handleUsageScreenChanged(on bool) {
+	s := defaultUsageStore
+	if !on {
+		s.mu.Lock()
+		now := s.now()
+		s.sampleActiveLocked(now, false)
+		s.maybeCompactLocked(now, false)
+		if s.dirty && now.Sub(s.lastFlush) >= usageTransitionFlushMinAge &&
+			(s.nextFlushAt.IsZero() || !now.Before(s.nextFlushAt)) {
+			s.flushLocked(now)
+		}
+		s.mu.Unlock()
+	}
+	s.signalWake()
+}
+
+func flushUsageIfDirty() {
+	s := defaultUsageStore
+	s.mu.Lock()
+	now := s.now()
+	s.sampleActiveLocked(now, false)
+	s.maybeCompactLocked(now, false)
+	if s.dirty && (s.nextFlushAt.IsZero() || !now.Before(s.nextFlushAt)) {
+		s.flushLocked(now)
+	}
+	s.mu.Unlock()
 }
 
 func handleGetNodeUsage(params *NodeUsageParams) NodeUsageReport {
@@ -359,8 +472,11 @@ func (s *usageStore) Init(homeDir string) {
 	s.dirty = false
 	s.hasLegacyFile = false
 	s.loadLocked()
-	s.compactLocked(s.now())
-	s.lastFlush = s.now()
+	now := s.now()
+	s.maybeCompactLocked(now, true)
+	s.lastFlush = now
+	s.flushFailCount = 0
+	s.nextFlushAt = time.Time{}
 	if !s.running {
 		stopCh := make(chan struct{})
 		doneCh := make(chan struct{})
@@ -409,14 +525,17 @@ func (s *usageStore) loop(stopCh <-chan struct{}, doneCh chan<- struct{}) {
 
 	var sampleTicker *time.Ticker
 	var sampleC <-chan time.Time
+	var samplePeriod time.Duration
 	var flushTimer *time.Timer
 	var flushC <-chan time.Time
+	var flushTarget time.Time
 
 	stopSample := func() {
 		if sampleTicker != nil {
 			sampleTicker.Stop()
 			sampleTicker = nil
 			sampleC = nil
+			samplePeriod = 0
 		}
 	}
 	stopFlush := func() {
@@ -429,37 +548,51 @@ func (s *usageStore) loop(stopCh <-chan struct{}, doneCh chan<- struct{}) {
 			}
 			flushTimer = nil
 			flushC = nil
+			flushTarget = time.Time{}
 		}
 	}
 	defer stopSample()
 	defer stopFlush()
 
 	syncTimers := func() {
+		suspended := s.isSuspendedState()
+		lowPower := s.isLowPower()
 		s.mu.Lock()
 		hasActive := len(s.active) > 0
 		needFlush := s.dirty && s.homeDir != ""
-		var flushWait time.Duration
-		if needFlush {
-			elapsed := s.now().Sub(s.lastFlush)
-			if elapsed < s.flushInterval {
-				flushWait = s.flushInterval - elapsed
+		desiredSample := s.effectiveSampleIntervalLocked(lowPower)
+		var target time.Time
+		var now time.Time
+		if needFlush && !suspended {
+			now = s.now()
+			target = s.lastFlush.Add(s.effectiveFlushIntervalLocked(lowPower))
+			if !s.nextFlushAt.IsZero() && s.nextFlushAt.After(target) {
+				target = s.nextFlushAt
 			}
 		}
 		s.mu.Unlock()
 
-		if hasActive {
-			if sampleTicker == nil {
-				sampleTicker = time.NewTicker(s.sampleInterval)
+		if !suspended && hasActive && desiredSample > 0 {
+			if sampleTicker == nil || samplePeriod != desiredSample {
+				stopSample()
+				sampleTicker = time.NewTicker(desiredSample)
 				sampleC = sampleTicker.C
+				samplePeriod = desiredSample
 			}
 		} else {
 			stopSample()
 		}
 
-		if needFlush {
-			if flushTimer == nil {
+		if needFlush && !suspended {
+			if flushTimer == nil || !target.Equal(flushTarget) {
+				stopFlush()
+				flushWait := target.Sub(now)
+				if flushWait < 0 {
+					flushWait = 0
+				}
 				flushTimer = time.NewTimer(flushWait)
 				flushC = flushTimer.C
+				flushTarget = target
 			}
 		} else {
 			stopFlush()
@@ -488,7 +621,7 @@ func (s *usageStore) sampleTick() {
 	s.mu.Lock()
 	now := s.now()
 	s.sampleActiveLocked(now, false)
-	s.compactLocked(now)
+	s.maybeCompactLocked(now, false)
 	s.mu.Unlock()
 }
 
@@ -513,7 +646,9 @@ func (s *usageStore) RecordJoin(c statistic.Tracker) {
 
 	s.mu.Lock()
 	now := s.now()
-	if len(s.active) >= usageMaxActiveConns {
+	wasEmpty := len(s.active) == 0
+	wasDirty := s.dirty
+	if s.maxActiveConns > 0 && len(s.active) >= s.maxActiveConns {
 		s.evictActiveLocked(now)
 	}
 	s.active[id] = &trackedConn{
@@ -533,12 +668,14 @@ func (s *usageStore) RecordJoin(c statistic.Tracker) {
 	s.dirty = true
 	s.mu.Unlock()
 
-	s.signalWake()
+	if wasEmpty || !wasDirty {
+		s.signalWake()
+	}
 }
 
 func (s *usageStore) evictActiveLocked(now time.Time) {
 	s.sampleActiveLocked(now, true)
-	if len(s.active) < usageMaxActiveConns {
+	if len(s.active) < s.maxActiveConns {
 		return
 	}
 	var oldestID string
@@ -592,7 +729,7 @@ func (s *usageStore) sampleActiveLocked(now time.Time, dropMissing bool) {
 		// DefaultRequestNotify runs right before Manager.Join stores the tracker,
 		// so a single miss on an unseen entry may just be that brief window.
 		tc.misses++
-		if tc.seenInManager || dropMissing || tc.misses >= 2 {
+		if tc.seenInManager || dropMissing || tc.misses >= 2 || now.Sub(tc.joinedAt) >= usageJoinGraceWindow {
 			delete(s.active, id)
 		}
 	}
@@ -990,23 +1127,48 @@ func (s *usageStore) Flush() {
 	s.mu.Lock()
 	now := s.now()
 	s.sampleActiveLocked(now, false)
-	s.compactLocked(now)
+	s.maybeCompactLocked(now, false)
 	if s.dirty {
 		s.flushLocked(now)
 	}
 	s.mu.Unlock()
 }
 
-func (s *usageStore) flushLocked(now time.Time) {
+func (s *usageStore) recordFlushFailureLocked(now time.Time) {
+	s.flushFailCount++
+	shift := s.flushFailCount - 1
+	if shift > 4 {
+		shift = 4
+	}
+	base := s.flushInterval
+	if base <= 0 {
+		base = 10 * time.Millisecond
+	}
+	maxBackoff := usageFlushMaxBackoff
+	if base > maxBackoff {
+		maxBackoff = base
+	}
+	backoff := base << shift
+	if backoff <= 0 || backoff > maxBackoff {
+		backoff = maxBackoff
+	}
+	s.lastFlush = now
+	s.nextFlushAt = now.Add(backoff)
+}
+
+func (s *usageStore) flushLocked(now time.Time) bool {
 	path := s.filePathLocked()
 	if path == "" {
 		s.dirty = false
 		s.lastFlush = now
-		return
+		s.flushFailCount = 0
+		s.nextFlushAt = time.Time{}
+		return true
 	}
 	if err := os.MkdirAll(s.homeDir, 0o755); err != nil {
 		logError("usageStore mkdir failed: %v", err)
-		return
+		s.recordFlushFailureLocked(now)
+		return false
 	}
 	payload := persistedUsage{
 		Version:      usagePersistVersion,
@@ -1018,7 +1180,8 @@ func (s *usageStore) flushLocked(now time.Time) {
 	tmp, err := os.CreateTemp(s.homeDir, "node_usage.*.tmp")
 	if err != nil {
 		logError("usageStore create temp failed: %v", err)
-		return
+		s.recordFlushFailureLocked(now)
+		return false
 	}
 	tmpPath := tmp.Name()
 	gz, err := gzip.NewWriterLevel(tmp, gzip.BestSpeed)
@@ -1026,30 +1189,35 @@ func (s *usageStore) flushLocked(now time.Time) {
 		_ = tmp.Close()
 		_ = os.Remove(tmpPath)
 		logError("usageStore gzip init failed: %v", err)
-		return
+		s.recordFlushFailureLocked(now)
+		return false
 	}
 	if err := json.NewEncoder(gz).Encode(payload); err != nil {
 		_ = gz.Close()
 		_ = tmp.Close()
 		_ = os.Remove(tmpPath)
 		logError("usageStore encode failed: %v", err)
-		return
+		s.recordFlushFailureLocked(now)
+		return false
 	}
 	if err := gz.Close(); err != nil {
 		_ = tmp.Close()
 		_ = os.Remove(tmpPath)
 		logError("usageStore gzip close failed: %v", err)
-		return
+		s.recordFlushFailureLocked(now)
+		return false
 	}
 	if err := tmp.Close(); err != nil {
 		_ = os.Remove(tmpPath)
 		logError("usageStore close temp failed: %v", err)
-		return
+		s.recordFlushFailureLocked(now)
+		return false
 	}
 	if err := os.Rename(tmpPath, path); err != nil {
 		_ = os.Remove(tmpPath)
 		logError("usageStore rename failed: %v", err)
-		return
+		s.recordFlushFailureLocked(now)
+		return false
 	}
 	if s.hasLegacyFile {
 		_ = os.Remove(s.legacyFilePathLocked())
@@ -1057,6 +1225,9 @@ func (s *usageStore) flushLocked(now time.Time) {
 	}
 	s.dirty = false
 	s.lastFlush = now
+	s.flushFailCount = 0
+	s.nextFlushAt = time.Time{}
+	return true
 }
 
 func (s *usageStore) storageBytesLocked() int64 {
@@ -1278,7 +1449,7 @@ func (s *usageStore) QueryNodes(params NodeUsageParams) NodeUsageReport {
 
 	now := s.now()
 	s.sampleActiveLocked(now, false)
-	s.compactLocked(now)
+	s.maybeCompactLocked(now, false)
 
 	earliestDay, hasData := s.earliestNodeDayLocked()
 	rangeName, bucketKind, fromTS, toTS, step := resolveQueryWindow(params.Range, now, earliestDay, hasData, usageNodeDailyMaxDays)
@@ -1412,7 +1583,7 @@ func (s *usageStore) QueryDomains(params DomainUsageParams) DomainUsageReport {
 
 	now := s.now()
 	s.sampleActiveLocked(now, false)
-	s.compactLocked(now)
+	s.maybeCompactLocked(now, false)
 
 	domainFilter := normalizeDomain(params.Domain)
 	earliestDay, hasData := s.earliestDomainDayLocked()
@@ -1559,6 +1730,7 @@ func (s *usageStore) ClearNodes(node string) {
 		}
 	}
 	s.dirty = true
+	s.maybeCompactLocked(now, true)
 	s.flushLocked(now)
 	s.mu.Unlock()
 }
@@ -1586,6 +1758,7 @@ func (s *usageStore) ClearDomains(domain string) {
 		}
 	}
 	s.dirty = true
+	s.maybeCompactLocked(now, true)
 	s.flushLocked(now)
 	s.mu.Unlock()
 }

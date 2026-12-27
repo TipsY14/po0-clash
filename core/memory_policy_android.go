@@ -9,7 +9,7 @@ import (
 
 func init() {
 	if os.Getenv("GOMEMLIMIT") == "" {
-		debug.SetMemoryLimit(96 << 20)
+		debug.SetMemoryLimit(160 << 20)
 	}
 	if os.Getenv("GOGC") == "" {
 		debug.SetGCPercent(100)

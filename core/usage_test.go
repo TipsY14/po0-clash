@@ -727,3 +727,182 @@ func TestUsageGzipPersistenceAndLegacyMigration(t *testing.T) {
 		t.Fatalf("expected lastRule to survive gzip reload, got %+v", reloadedDomains.Domains)
 	}
 }
+
+func TestUsageFlushFailureBacksOffWithoutSpinning(t *testing.T) {
+	base := time.Date(2025, 4, 1, 10, 0, 0, 0, time.UTC)
+	now := base
+	blocker := filepath.Join(t.TempDir(), "not-a-dir")
+	if err := os.WriteFile(blocker, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	store := newUsageStore()
+	store.now = func() time.Time { return now }
+	store.isActive = func(string) bool { return false }
+	store.flushInterval = 15 * time.Millisecond
+	store.Init(blocker)
+	t.Cleanup(store.Shutdown)
+
+	tr := newUsageTestTracker("HK-01", "fail.test", 10, 20)
+	store.RecordJoin(tr)
+	store.Flush()
+
+	store.mu.Lock()
+	firstFails := store.flushFailCount
+	firstNext := store.nextFlushAt
+	firstLast := store.lastFlush
+	store.mu.Unlock()
+
+	if firstFails != 1 {
+		t.Fatalf("flushFailCount = %d, want 1", firstFails)
+	}
+	if !firstLast.Equal(now) {
+		t.Fatalf("lastFlush = %v, want %v", firstLast, now)
+	}
+	if want := now.Add(15 * time.Millisecond); !firstNext.Equal(want) {
+		t.Fatalf("nextFlushAt = %v, want %v", firstNext, want)
+	}
+
+	now = now.Add(15 * time.Millisecond)
+	store.Flush()
+
+	store.mu.Lock()
+	secondFails := store.flushFailCount
+	secondNext := store.nextFlushAt
+	store.mu.Unlock()
+
+	if secondFails != 2 {
+		t.Fatalf("flushFailCount = %d, want 2", secondFails)
+	}
+	if want := now.Add(30 * time.Millisecond); !secondNext.Equal(want) {
+		t.Fatalf("nextFlushAt = %v, want %v", secondNext, want)
+	}
+
+	// Wait briefly to prove the background loop does not spin on failed flushes.
+	time.Sleep(50 * time.Millisecond)
+	store.mu.Lock()
+	afterSleepFails := store.flushFailCount
+	store.mu.Unlock()
+	if afterSleepFails > 3 {
+		t.Fatalf("background loop spun on flush failure: flushFailCount=%d", afterSleepFails)
+	}
+}
+
+func TestUsageSuspendFlushesOnceAndPausesSampling(t *testing.T) {
+	base := time.Date(2025, 4, 2, 10, 0, 0, 0, time.UTC)
+	now := base
+	dir := t.TempDir()
+
+	prevStore := defaultUsageStore
+	prevSuspended := isSuspended.Load()
+	store := newUsageStore()
+	store.now = func() time.Time { return now }
+	store.isActive = func(string) bool { return true }
+	store.sampleInterval = 15 * time.Millisecond
+	store.bgSampleInterval = 15 * time.Millisecond
+	store.flushInterval = time.Hour
+	store.bgFlushInterval = time.Hour
+	defaultUsageStore = store
+	isSuspended.Store(false)
+	store.Init(dir)
+	t.Cleanup(func() {
+		store.Shutdown()
+		defaultUsageStore = prevStore
+		isSuspended.Store(prevSuspended)
+	})
+
+	tr := newUsageTestTracker("SG-01", "suspend.test", 100, 200)
+	store.RecordJoin(tr)
+
+	isSuspended.Store(true)
+	handleUsageSuspend(true)
+
+	gzPath := filepath.Join(dir, usageFileName)
+	if _, err := os.Stat(gzPath); err != nil {
+		t.Fatalf("expected dirty usage flushed on suspend, stat err=%v", err)
+	}
+
+	tr.info.DownloadTotal.Add(500)
+	time.Sleep(60 * time.Millisecond)
+
+	store.mu.Lock()
+	lastDownWhileSuspended := store.active[tr.ID()].lastDown
+	dirtyWhileSuspended := store.dirty
+	store.mu.Unlock()
+	if lastDownWhileSuspended != 200 || dirtyWhileSuspended {
+		t.Fatalf("expected sampling paused while suspended: lastDown=%d dirty=%v", lastDownWhileSuspended, dirtyWhileSuspended)
+	}
+
+	isSuspended.Store(false)
+	handleUsageSuspend(false)
+	time.Sleep(60 * time.Millisecond)
+
+	store.mu.Lock()
+	lastDownAfterResume := store.active[tr.ID()].lastDown
+	store.mu.Unlock()
+	if lastDownAfterResume != 700 {
+		t.Fatalf("expected sampling resumed after unsuspend: lastDown=%d, want 700", lastDownAfterResume)
+	}
+}
+
+func TestUsageScreenOffAndLowPowerAdaptsIntervalAndEvictsClosed(t *testing.T) {
+	base := time.Date(2025, 4, 3, 10, 0, 0, 0, time.UTC)
+	now := base
+	dir := t.TempDir()
+
+	prevStore := defaultUsageStore
+	prevScreen := screenOn.Load()
+	prevUI := uiVisible.Load()
+	store := newUsageStore()
+	store.now = func() time.Time { return now }
+	store.isActive = func(string) bool { return false }
+	store.sampleInterval = 30 * time.Second
+	store.bgSampleInterval = 120 * time.Second
+	defaultUsageStore = store
+	screenOn.Store(true)
+	uiVisible.Store(true)
+	store.Init(dir)
+	t.Cleanup(func() {
+		store.Shutdown()
+		defaultUsageStore = prevStore
+		screenOn.Store(prevScreen)
+		uiVisible.Store(prevUI)
+	})
+
+	if got := store.effectiveSampleIntervalLocked(false); got != 30*time.Second {
+		t.Fatalf("foreground sample interval = %v, want 30s", got)
+	}
+	if got := store.effectiveSampleIntervalLocked(true); got != 120*time.Second {
+		t.Fatalf("background sample interval = %v, want 120s", got)
+	}
+
+	tr := newUsageTestTracker("JP-01", "short.test", 10, 20)
+	store.RecordJoin(tr)
+
+	// Closed tracker older than usageJoinGraceWindow is evicted on the first sweep.
+	now = base.Add(usageJoinGraceWindow + time.Second)
+	store.sampleTick()
+	store.mu.Lock()
+	_, stillActive := store.active[tr.ID()]
+	store.mu.Unlock()
+	if stillActive {
+		t.Fatal("expected closed tracker past join grace window to be evicted on first sweep")
+	}
+
+	tr2 := newUsageTestTracker("JP-01", "screen.test", 40, 80)
+	store.RecordJoin(tr2)
+	now = now.Add(usageTransitionFlushMinAge)
+	screenOn.Store(false)
+	handleUsageScreenChanged(false)
+
+	gzPath := filepath.Join(dir, usageFileName)
+	if _, err := os.Stat(gzPath); err != nil {
+		t.Fatalf("expected dirty usage flushed on screen off after min age, stat err=%v", err)
+	}
+	store.mu.Lock()
+	dirtyAfterScreenOff := store.dirty
+	store.mu.Unlock()
+	if dirtyAfterScreenOff {
+		t.Fatal("expected dirty=false after screen-off flush")
+	}
+}

@@ -123,6 +123,7 @@ class _AppStateManagerState extends ConsumerState<AppStateManager>
         ref.read(ggyFirewallProvider.notifier).start();
         if (system.isAndroid) {
           unawaited(_applyAndroidChinaPowerPreset());
+          unawaited(_migrateAndroidTunStack());
         }
         if (!appUpdateManager.isDownloading &&
             appUpdateManager.downloadedPath == null) {
@@ -247,6 +248,31 @@ class _AppStateManagerState extends ConsumerState<AppStateManager>
     } catch (error) {
       commonPrint.log(
         'Failed to apply Android China power preset: $error',
+        logLevel: LogLevel.warning,
+      );
+    }
+  }
+
+  Future<void> _migrateAndroidTunStack() async {
+    try {
+      final alreadyApplied = await preferences.getAndroidTunStackMigrated();
+      if (alreadyApplied || !mounted) {
+        return;
+      }
+      final currentConfig = ref.read(patchClashConfigProvider);
+      final nextTun = computeAndroidTunStackMigration(
+        alreadyApplied: false,
+        current: currentConfig.tun,
+      );
+      await preferences.saveAndroidTunStackMigrated(true);
+      if (mounted && nextTun != null && nextTun != currentConfig.tun) {
+        ref
+            .read(patchClashConfigProvider.notifier)
+            .update((state) => state.copyWith(tun: nextTun));
+      }
+    } catch (error) {
+      commonPrint.log(
+        'Failed to migrate Android TUN stack: $error',
         logLevel: LogLevel.warning,
       );
     }

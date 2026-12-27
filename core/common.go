@@ -60,6 +60,7 @@ var (
 	isRunning   atomic.Bool
 	isSuspended atomic.Bool
 	uiVisible   atomic.Bool
+	screenOn    atomic.Bool
 	sdkVersion  atomic.Int32
 	testURL     atomic.Pointer[string]
 
