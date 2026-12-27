@@ -1,42 +1,27 @@
-po0-clash v6.4.9：新增节点与域名双维度流量统计、分时段可视化图表、实时连接与命中规则审计，外部控制器 `/traffic/nodes` & `/traffic/domains` REST API，以及 gzip 紧凑持久化与上游关键修复同步。
+po0-clash v6.4.10（Android 后台耗电紧急修复版）：彻底修复 `v6.4.9` 用量统计引起的后台异常耗电问题（1 小时约 300–350 mAh），并优化息屏/Doze、TUN 协议栈与后台轮询开销。
 
-## 本次更新
+> 说明：本次更新仅针对 **Android（arm64-v8a）** 发布；桌面端（Windows / macOS）维持 `v6.4.9`，无需更新。
 
-### 节点 / 域名流量统计、可视化与实时规则审计
-- **「活动 → 用量」全新页面**：支持 **节点 / 域名** 双维度切换、`24小时 / 7天 / 30天 / 全部` 分时段统计、总览 KPI（总流量 / 下载 / 上传 / 连接数 / 本地存储占用）、`CustomPainter` 堆叠柱状图（支持点击/悬停查看精确时段与连接数）、搜索、排序、包含直连开关以及一键清除确认
-- **实时活跃连接与分流规则审计**：
-  - 节点排行行实时展示当前活跃连接数与常走域名（前 3 项）
-  - 域名排行行实时展示最近命中规则（如 `GEOSITE,github`）与活跃连接数
-  - 点击任意节点或域名下钻即可查看该对象当前的**实时活跃连接明细**（目标域名、端口、协议、进程、命中规则、完整代理链路与实时上下行流量）
-- **外部控制器 REST API（复用既有鉴权与 CORS）**：
-  - `GET /traffic/nodes?range=24h|7d|30d|all&includeDirect=false&includeLive=false&node=&limit=0`
-  - `GET /traffic/nodes/{name}?range=24h|7d|30d|all`
-  - `GET /traffic/nodes/{name}/connections`（返回当前实时走了谁、命中的分流规则与进程）
-  - `DELETE /traffic/nodes` 与 `DELETE /traffic/nodes/{name}`
-  - `GET /traffic/domains?range=24h|7d|30d|all&includeDirect=false&includeLive=false&domain=&limit=0`
-  - `GET /traffic/domains/{domain}?range=24h|7d|30d|all`
-  - `DELETE /traffic/domains` 与 `DELETE /traffic/domains/{domain}`
+## 本次修复与优化
 
-### 极致性能开销与数据占用优化
-- **零热路径开销、空闲零 CPU**：不拦截包读写热路径，仅在活跃连接存在时每 5s 增量采样，并通过短连接退出回采确保毫秒级请求不漏记；无活跃连接时采样器完全休眠
-- **gzip 紧凑压缩持久化（`node_usage.json.gz`）**：采用 `gzip.BestSpeed` 与短字段名 JSON（自动迁移并清理旧 `node_usage.json`），60s 脏写防抖（退出/清空立即原子落盘）；实时连接与规则明细均按需计算、零额外落盘
-- **双层有界滚动聚合**：节点小时桶保留 7 天（每桶最多 128 节点）→ 日桶保留 90 天；域名小时桶保留 7 天（最多 64 域名）→ 日桶保留 30 天（最多 200 域名），超出部分自动合并进 `Other`
+### 修复 `core/usage.go` 异常耗电回归（`v6.4.9` 核心元凶）
+- **修复落盘失败 100% CPU 死循环**：当 gzip 落盘遇到瞬时 I/O 错误时不再立即无限重试，改为记录失败次数并按指数退避（上限 30 分钟）
+- **自适应采样与落盘节奏**：长连接存在时采样间隔由 `5s` 调整为前台 `30s` / 后台与息屏 `120s`；Android 落盘间隔调整为前台 `10m` / 后台与息屏 `30m`，并在进入 Doze、息屏（距上次落盘 ≥2 分钟）及停止 TUN 时安全落盘一次
+- **Doze 完全休眠**：系统进入 Doze 挂起时完全停止用量采样与落盘定时器；压缩归档改为每小时最多一次，降低连接加入时的唤醒频率
+- **降低堆占用**：Android 活跃连接跟踪上限由 `4096` 降至 `512`，超过 `2s` 的已关闭短连接首轮扫描即回收
 
-### 上游修复同步
-- **po0 双加白地址自动回退**：同步主备地址（`43.142.1.200` + `124.221.69.228`），支持失败自动切换并记住最近可用节点，两地址同步加入 `DIRECT` 规则与 Android VPN 路由排除
-- **残缺 DNS 配置兜底补全**：订阅开启 `dns.enable: true` 但缺失或留空 `nameserver` / `default-nameserver` 时自动用默认解析器补齐，避免 DNS 绕过隧道
-- **Windows TUN 禁止 po0 普通 socket 回退**：防止 Windows TUN 完整默认路由将普通 socket 吸进代理节点
+### 息屏与 Doze 策略修复
+- **移除非 Doze 假挂起**：去掉息屏 3 分钟后强行 `Core.suspended(true)` 导致后台应用断连重连风暴与基带唤醒的逻辑，仅在真正进入 Doze（`!screenOn && isDeviceIdle`）时挂起内核
+- **原生息屏状态联动**：新增 `Core.setScreenOn(on)` JNI 接口，息屏即停止批量事件推送并切入后台低功耗节奏
+- **降低亮屏探测风暴与通知轮询**：恢复健康检查门槛调整为 `120s` 挂起时长 / `600s` 冷却；通知栏速度轮询由 `3s / 10s` 放宽至 `5s / 15s`
+
+### Android TUN 栈、GC 与订阅策略优化
+- **默认 TUN 栈一次性迁移为 `system`**：自动将 Android 上默认的 `mixed` 栈迁移为 `system`（保留显式选择的 `gvisor` / `system`，桌面端维持 `mixed`），消除 gVisor 用户态 UDP/QUIC 协议栈的额外内存与逐包 CPU 消耗
+- **缓解 Go GC 抖动**：Android `GOMEMLIMIT` 由 `96 MiB` 上调至 `160 MiB`
+- **放宽后台检查与更新频率**：Android 自动组与 provider 健康检查间隔下限 `900s -> 1800s`，`proxy-providers` / `rule-providers` 正数 `interval` 下限 `86400s`（24 小时）
 
 ## 升级与安装说明
 
-### Android（8.0+）
-- 可直接在应用内「关于 → 检查更新」一键分片下载并覆盖升级
-- 产物：`po0-clash-6.4.9-android-arm64-v8a.apk`（主流机型）、`armeabi-v7a`、`x86_64` 与 `po0-clash-6.4.9-android-sha256.txt`
-
-### Windows 10 / 11（64 位 amd64）
-- 已安装用户可直接在应用内「检查更新」自动下载并启动 `setup.exe`；首次安装可下载 `po0-clash-6.4.9-windows-amd64-setup.exe` 或便携版 `po0-clash-6.4.9-windows-amd64.zip`（附 `po0-clash-6.4.9-windows-amd64-sha256.txt`）
-
-### macOS（Apple Silicon M 芯片 / arm64）
-- 命令行一键安装：
-  `curl -fsSL https://github.com/TipsY14/po0-clash/releases/download/v6.4.9/install-macos.sh | bash`
-- 或下载 `po0-clash-6.4.9-macos-arm64.dmg` 拖入「应用程序」（附 `po0-clash-6.4.9-macos-arm64-sha256.txt`）；若未公证触发 Gatekeeper 拦截，执行 `xattr -dr com.apple.quarantine /Applications/po0-clash.app`
+### Android（8.0+ / arm64-v8a）
+- 可直接在应用内「关于 → 检查更新」一键下载并覆盖升级
+- 产物：`po0-clash-6.4.10-android-arm64-v8a.apk` 与 `po0-clash-6.4.10-android-sha256.txt`

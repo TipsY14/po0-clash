@@ -23,6 +23,26 @@ Map<String, String> _bindgenEnvironment(BuildInput input) {
       input.config.code.targetOS != OS.android) {
     return const {};
   }
+  final configured = Platform.environment['LIBCLANG_PATH']?.trim();
+  if (configured != null && configured.isNotEmpty) {
+    final env = <String, String>{'LIBCLANG_PATH': configured};
+    final compiler = input.config.code.cCompiler?.compiler;
+    if (compiler != null) {
+      final llvmRoot = File.fromUri(compiler).parent.parent;
+      final clangInclude = _findClangIncludeDir(llvmRoot);
+      final target = _androidBindgenTarget(
+        input.config.code.targetArchitecture,
+      );
+      if (clangInclude != null && target != null) {
+        final sysroot = '${llvmRoot.path}${Platform.pathSeparator}sysroot';
+        final extraInclude = '$sysroot/usr/include/${target.sysrootTriple}';
+        final args = '--sysroot=$sysroot -I$extraInclude -isystem $clangInclude'
+            .replaceAll(r'\', '/');
+        env['BINDGEN_EXTRA_CLANG_ARGS_${target.envTriple}'] = args;
+      }
+    }
+    return env;
+  }
   final compiler = input.config.code.cCompiler?.compiler;
   if (compiler == null) {
     return const {};
@@ -40,6 +60,45 @@ Map<String, String> _bindgenEnvironment(BuildInput input) {
     'No libclang under ${llvmRoot.path} (lib or lib64); the NDK Flutter '
     'passed cannot run bindgen for rquickjs',
   );
+}
+
+({String envTriple, String sysrootTriple})? _androidBindgenTarget(
+  Architecture arch,
+) {
+  return switch (arch) {
+    Architecture.arm64 => (
+      envTriple: 'aarch64_linux_android',
+      sysrootTriple: 'aarch64-linux-android',
+    ),
+    Architecture.arm => (
+      envTriple: 'armv7_linux_androideabi',
+      sysrootTriple: 'arm-linux-androideabi',
+    ),
+    Architecture.x64 => (
+      envTriple: 'x86_64_linux_android',
+      sysrootTriple: 'x86_64-linux-android',
+    ),
+    _ => null,
+  };
+}
+
+String? _findClangIncludeDir(Directory llvmRoot) {
+  final clangDir = Directory(
+    '${llvmRoot.path}${Platform.pathSeparator}lib${Platform.pathSeparator}clang',
+  );
+  if (!clangDir.existsSync()) {
+    return null;
+  }
+  for (final entity in clangDir.listSync()) {
+    if (entity is! Directory) {
+      continue;
+    }
+    final includeDir = '${entity.path}${Platform.pathSeparator}include';
+    if (File('$includeDir${Platform.pathSeparator}stdbool.h').existsSync()) {
+      return includeDir;
+    }
+  }
+  return null;
 }
 
 bool _isLibclang(FileSystemEntity entity) {
